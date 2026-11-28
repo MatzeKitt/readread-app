@@ -10,9 +10,16 @@
 // without one nothing expires. The app then keeps using the legacy login keychain, see
 // `KeychainStore.perform(purpose:key:_:)`.
 //
-// Only the Mac SDK is overridden. iOS device builds still need Automatic signing, set in Xcode.
+// iOS devices sign Automatically instead, so Xcode creates the development and distribution
+// profiles (TestFlight, App Store) on its own. Set it here, not in Xcode's Signing pane: the pane
+// writes target-level settings, which outrank this file and are lost on `make generate`. The
+// Simulator needs no signing and stays ad-hoc.
 
 CODE_SIGN_IDENTITY[sdk=macosx*] = Apple Development
 // The team, not the certificate ID in the identity's name: the `OU` of
 // `security find-certificate -c "Apple Development" -p | openssl x509 -noout -subject`.
 DEVELOPMENT_TEAM[sdk=macosx*] = XXXXXXXXXX
+
+CODE_SIGN_STYLE[sdk=iphoneos*] = Automatic
+CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Development
+DEVELOPMENT_TEAM[sdk=iphoneos*] = XXXXXXXXXX

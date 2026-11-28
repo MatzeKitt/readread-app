@@ -75,8 +75,9 @@ knows it only by its code hash. To stop that, copy
 then signed with your development certificate, and access needs to be granted only once. The local
 file survives `make generate`.
 
-To run on a physical iOS device or to distribute, switch the target to `Automatic` signing with
-your team in Xcode.
+The same file also sets `Automatic` signing with your team for iOS devices, which is what running
+on a physical device or archiving for TestFlight needs. Don't set signing in Xcode's Signing pane
+instead: it writes target-level settings, which outrank the file and are lost on `make generate`.
 
 ### Debug fixtures
 
