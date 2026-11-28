@@ -59,7 +59,7 @@ targets:
     dependencies:
       - package: ReadReadKit
         product: ReadReadUI
-      # Updates on the Mac only: the iOS app is installed through Xcode or a sideloading tool, and
+      # Updates on the Mac only: the iOS app is installed through TestFlight or Xcode, and
       # Sparkle has no iOS build at all.
       - package: Sparkle
         destinationFilters: [macOS]
