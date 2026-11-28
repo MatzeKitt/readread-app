@@ -21,7 +21,14 @@ xcodegen generate
 # Xcode Cloud builds with automatic package resolution turned off, so a `Package.resolved` has to
 # exist already. A committed copy would drift from `project.yml`. Resolving here produces it from
 # the spec on every build, the same way the GitHub release workflow does for the Mac.
-xcodebuild -resolvePackageDependencies -project ReadRead.xcodeproj -scheme ReadRead
+#
+# Xcode Cloud turns resolution off for the whole machine through Xcode's user defaults, not only
+# for its own build. Without the overrides, this command also refuses to resolve and exits with 74
+# ("a resolved file is required when automatic dependency resolution is disabled"). Arguments
+# outrank stored defaults, and they apply to this command only.
+xcodebuild -resolvePackageDependencies -project ReadRead.xcodeproj -scheme ReadRead \
+	-IDEDisableAutomaticPackageResolution=NO \
+	-IDEPackageOnlyUseVersionsFromResolvedFile=NO
 
 # The committed `Signing.xcconfig` signs ad-hoc, which can't produce an iOS archive. Its
 # `#include?` picks this file up, as it does a developer's own local copy. Xcode Cloud manages the
