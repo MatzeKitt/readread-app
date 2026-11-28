@@ -47,6 +47,9 @@ public struct IngestedItem: Sendable, Equatable {
     /// from the timeline response rather than fetched.
     public var linkCard: LinkCard?
 
+    /// The post's poll, when it has one. Only ever set on the status path.
+    public var poll: StatusPoll?
+
     /// Replies, boosts and favourites for a status. All zero for an article.
     public var engagement: StatusEngagement?
 
@@ -93,6 +96,7 @@ public struct IngestedItem: Sendable, Equatable {
         isSensitive: Bool? = nil,
         mastodonPayload: Data? = nil,
         linkCard: LinkCard? = nil,
+        poll: StatusPoll? = nil,
         engagement: StatusEngagement? = nil,
         replyParent: ReplyParentLookup? = nil,
         replySubscriptionID: UUID? = nil,
@@ -119,6 +123,7 @@ public struct IngestedItem: Sendable, Equatable {
         self.isSensitive = isSensitive
         self.mastodonPayload = mastodonPayload
         self.linkCard = linkCard
+        self.poll = poll
         self.engagement = engagement
         self.replyParent = replyParent
         self.replySubscriptionID = replySubscriptionID

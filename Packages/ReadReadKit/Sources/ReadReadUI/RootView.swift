@@ -309,6 +309,7 @@ public struct RootView: View {
             _ = try? await backfill.fillMissingMediaMetadata()
             _ = try? await backfill.fillMissingBoostAttribution()
             _ = try? await backfill.fillMissingLinkCards()
+            _ = try? await backfill.fillMissingPolls()
             _ = try? await backfill.fillMissingInteractionState()
             // Last, after `AccountDeduplication` and the visibility pass above have settled which
             // rows exist and which are shown: it re-elects which account's copy of each post All

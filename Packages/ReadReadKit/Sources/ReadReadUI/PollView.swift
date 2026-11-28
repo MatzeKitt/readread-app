@@ -93,14 +93,15 @@ struct PollView: View {
     /// The line under the options: how many voted, and whether it is still open.
     private var footnote: Text {
         var text = Text("^[\(poll.totalVotes) vote](inflect: true)")
+        let hasEnded = poll.hasEnded()
 
-        if poll.isExpired {
+        if hasEnded {
             text = Text("\(text) · Closed")
         } else if let expiresAt = poll.expiresAt {
             text = Text("\(text) · Ends \(expiresAt.formatted(.relative(presentation: .named)))")
         }
 
-        if !poll.showsResults, !poll.isExpired {
+        if !poll.showsResults, !hasEnded {
             // Says why there are no bars, rather than leaving the options looking broken. Hiding
             // running tallies is the Mastodon default, not an error.
             text = Text("\(text) · Results hidden until it closes")

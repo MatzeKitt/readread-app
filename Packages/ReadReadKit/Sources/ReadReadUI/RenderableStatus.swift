@@ -217,7 +217,8 @@ extension RenderableStatus {
             isFavourited: item.isFavourited ?? false,
             isReblogged: item.isReblogged ?? false,
             isReply: item.inReplyToStatusID != nil,
-            poll: nil,
+            // From the columns, like the boost attribution above and the card below.
+            poll: item.poll.map(RenderablePoll.init),
             // From the columns, like the boost attribution above: `StatusBackfill` fills these in
             // for posts that predate them, so a payload-less row can still show its card.
             linkCard: item.linkCard,
@@ -257,7 +258,7 @@ extension RenderableStatus {
         isReblogged = display.reblogged ?? false
         isReply = display.inReplyToId != nil
         canLoadConversation = true
-        poll = display.poll.map(RenderablePoll.init)
+        poll = MastodonIngestPlanner.poll(from: display.poll).map(RenderablePoll.init)
         // From the *displayed* status, so a boost shows the card of the post it carries rather
         // than the wrapper's — the wrapper has none. The ingest planner reads it the same way.
         linkCard = MastodonIngestPlanner.linkCard(from: display.card)
@@ -342,14 +343,27 @@ struct RenderablePoll: Sendable, Equatable, Identifiable {
         return Double(votes) / Double(totalVotes)
     }
 
-    init(_ poll: MastodonPoll) {
+    /// Whether the poll is over, as far as can be told without asking the server again.
+    ///
+    /// Not only ``isExpired``. That is the server's answer at fetch time, and the list keeps a row
+    /// long after it was fetched — a poll that closed since would otherwise say it "ends 3 hours
+    /// ago".
+    func hasEnded(at date: Date = .now) -> Bool {
+        if isExpired { return true }
+        guard let expiresAt else { return false }
+        return expiresAt <= date
+    }
+
+    /// From the store's shape, which is also what a network status is mapped to first — see
+    /// `MastodonIngestPlanner.poll(from:)` — so the row and the reading pane read one mapping.
+    init(_ poll: StatusPoll) {
         id = poll.id
         options = poll.options.enumerated().map { index, option in
-            Option(id: index, title: option.title, votes: option.votesCount)
+            Option(id: index, title: option.title, votes: option.votes)
         }
         totalVotes = poll.votesCount
-        isExpired = poll.expired
-        allowsMultiple = poll.multiple
+        isExpired = poll.isExpired
+        allowsMultiple = poll.allowsMultiple
         expiresAt = poll.expiresAt
     }
 }

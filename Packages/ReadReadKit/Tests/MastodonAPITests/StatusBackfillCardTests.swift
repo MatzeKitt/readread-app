@@ -17,6 +17,7 @@ struct StatusBackfillCardTests {
 
     private func payload(
         card: String = "null",
+        poll: String = "null",
         favourited: String = "null",
         reblogged: String = "null"
     ) -> Data {
@@ -29,7 +30,7 @@ struct StatusBackfillCardTests {
             "visibility": "public", "sensitive": false, "spoiler_text": "",
             "media_attachments": [], "reblog": null,
             "in_reply_to_id": null, "in_reply_to_account_id": null,
-            "url": "https://other.example/@orig/2001", "poll": null,
+            "url": "https://other.example/@orig/2001", "poll": \(poll),
             "card": \(card),
             "emojis": [], "tags": [], "mentions": [],
             "replies_count": 1, "reblogs_count": 2, "favourites_count": 3,
@@ -86,6 +87,7 @@ struct StatusBackfillCardTests {
             // meant not to find — so the rows have to be put back into the state a store written
             // before the columns existed would actually be in.
             row.cardURLString = nil
+            row.pollID = nil
             row.isFavourited = nil
             row.isReblogged = nil
         }
@@ -147,6 +149,45 @@ struct StatusBackfillCardTests {
         _ = try await backfill.fillMissingLinkCards()
 
         #expect(try await backfill.fillMissingLinkCards() == 0)
+    }
+
+    // MARK: - Polls
+
+    private static let runningPoll = """
+    {
+        "id": "34830", "expires_at": "2099-12-05T04:05:08.302Z", "expired": false,
+        "multiple": false, "votes_count": 10, "voters_count": null,
+        "options": [{ "title": "accnt", "votes_count": null }, { "title": "instance", "votes_count": null }]
+    }
+    """
+
+    @Test("A post already in the store gains its poll")
+    func pollIsBackfilled() async throws {
+        let (backfill, container) = try make([row(id: "a", payload: payload(poll: Self.runningPoll))])
+
+        #expect(try await backfill.fillMissingPolls() == 1)
+
+        let poll = try #require(try stored("a", in: container)?.poll)
+        #expect(poll.id == "34830")
+        #expect(poll.options.map(\.title) == ["accnt", "instance"])
+        #expect(poll.options.allSatisfy { $0.votes == nil })
+        #expect(poll.votesCount == 10)
+        #expect(!poll.isExpired)
+    }
+
+    @Test("A post with no poll, or an undecodable one, is answered and not retried")
+    func pollSecondPassIsEmpty() async throws {
+        let (backfill, container) = try make([
+            row(id: "a", payload: payload(poll: Self.runningPoll)),
+            row(id: "b", payload: payload()),
+            row(id: "c", payload: Data("{ not json".utf8)),
+        ])
+
+        #expect(try await backfill.fillMissingPolls() == 1)
+
+        #expect(try stored("b", in: container)?.pollID == "")
+        #expect(try stored("c", in: container)?.pollID == "")
+        #expect(try await backfill.fillMissingPolls() == 0)
     }
 
     // MARK: - Like and Boost state
@@ -222,7 +263,9 @@ struct StatusBackfillCardTests {
 
         #expect(try await backfill.fillMissingLinkCards() == 0)
         #expect(try await backfill.fillMissingInteractionState() == 0)
+        #expect(try await backfill.fillMissingPolls() == 0)
         #expect(try stored("art", in: container)?.cardURLString == nil)
+        #expect(try stored("art", in: container)?.pollID == nil)
         #expect(try stored("art", in: container)?.isFavourited == nil)
     }
 }

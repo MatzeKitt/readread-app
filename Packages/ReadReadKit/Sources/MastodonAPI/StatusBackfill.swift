@@ -241,6 +241,56 @@ public actor StatusBackfill {
         return updated
     }
 
+    /// Fills in the poll columns for statuses that predate them.
+    ///
+    /// The same reasoning as ``fillMissingLinkCards()``: without it a poll would appear in the
+    /// list only under posts published after the update.
+    ///
+    /// - Returns: How many rows turned out to have a poll. Rows without one are still written, so
+    ///   this is smaller than the number of rows visited.
+    @discardableResult
+    public func fillMissingPolls() throws -> Int {
+        let statusKind = ItemKind.status.rawValue
+        var descriptor = FetchDescriptor<CachedItem>(
+            predicate: #Predicate {
+                $0.kindRaw == statusKind && $0.pollID == nil && $0.mastodonPayload != nil
+            }
+        )
+        descriptor.fetchLimit = Self.batchSize
+
+        var updated = 0
+
+        while true {
+            let rows = try modelContext.fetch(descriptor)
+            guard !rows.isEmpty else { break }
+
+            var changed = 0
+            for row in rows {
+                guard
+                    let payload = row.mastodonPayload,
+                    let status = try? JSONDecoder.mastodon.decode(MastodonStatus.self, from: payload)
+                else {
+                    // Undecodable, and it has to leave the predicate or this loop never ends.
+                    row.poll = nil
+                    continue
+                }
+
+                // Assigned even when there is no poll, for the sentinel the setter writes — nearly
+                // no post has one, and leaving those nil would re-decode them on every launch.
+                let poll = MastodonIngestPlanner.poll(from: status.displayStatus.poll)
+                row.poll = poll
+                if poll != nil { changed += 1 }
+            }
+
+            try modelContext.save()
+            updated += changed
+
+            if rows.count < Self.batchSize { break }
+        }
+
+        return updated
+    }
+
     /// Fills in `isFavourited` and `isReblogged` for statuses that predate them.
     ///
     /// The flags decide whether the timeline offers Like or Unlike, so without this every post
