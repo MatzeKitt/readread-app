@@ -1,15 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<dict>
-	<!-- Read by the iOS build only. The Mac signs with ReadRead-macOS.entitlements, which repeats
-	     these two keys and adds Sparkle's exceptions. -->
-	<!-- macOS only; ignored on iOS, where sandboxing is implicit. -->
-	<key>com.apple.security.app-sandbox</key>
-	<true/>
-	<!-- Outbound only. The app is a client of FreshRSS, Mastodon and the sync endpoint;
-	     it never listens, so no server entitlement is requested. -->
-	<key>com.apple.security.network.client</key>
-	<true/>
-</dict>
+<!-- Read by the iOS build only; the Mac signs with ReadRead-macOS.entitlements. Empty on purpose:
+     iOS sandboxes every app and allows outbound networking without asking, and the macOS keys
+     (`com.apple.security.app-sandbox`, `com.apple.security.network.client`) aren't valid iOS
+     entitlements, so App Store Connect rejects an upload that carries them. -->
+<dict/>
 </plist>

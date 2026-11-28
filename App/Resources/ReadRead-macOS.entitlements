@@ -2,7 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- The Mac's entitlements; iOS uses ReadRead.entitlements. Keep the first two in step. -->
+	<!-- The Mac's entitlements. iOS signs with ReadRead.entitlements, which stays empty: none of
+	     these keys is valid on iOS. -->
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
 	<!-- Outbound only. The app is a client of FreshRSS, Mastodon and the sync endpoint;
