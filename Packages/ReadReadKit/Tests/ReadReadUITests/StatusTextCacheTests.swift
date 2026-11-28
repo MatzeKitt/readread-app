@@ -36,14 +36,28 @@ struct StatusTextCacheTests {
         #expect(String(text.characters) == "Just the words.")
     }
 
-    @Test("The same post is parsed once")
-    func cachesByItemID() {
+    /// It used to be the other way round — different markup under the same id returned the old
+    /// parse — on the assumption that an edit always arrived before the post was drawn. A stored
+    /// post is now fetched again in place, by the opened post's refresh and the newest page of
+    /// every refresh, and an edit arrives under the same id.
+    @Test("An edited post is parsed again under the same id")
+    func editIsParsedAgain() {
         let id = "d-\(UUID())"
         let first = StatusTextCache.shared.text(id: id, html: "<p>Hello</p>", plain: "Hello")
-        // A second call with *different* markup returns the cached value, which is the observable
-        // proof that nothing re-parsed.
-        let second = StatusTextCache.shared.text(id: id, html: "<p>Something else</p>", plain: "x")
-        #expect(first == second)
+        let edited = StatusTextCache.shared.text(id: id, html: "<p>Hello, edited</p>", plain: "Hello, edited")
+
+        #expect(String(first.characters) == "Hello")
+        #expect(String(edited.characters).contains("Hello, edited"))
+        #expect(StatusTextCache.shared.text(id: id, html: "<p>Hello, edited</p>", plain: "Hello, edited") == edited)
+    }
+
+    @Test("The reading pane's full text follows an edit too")
+    func fullTextFollowsEdit() {
+        let id = "e-\(UUID())"
+        _ = StatusTextCache.shared.fullText(id: id, html: "<p>Before</p>", plain: "Before")
+        let edited = StatusTextCache.shared.fullText(id: id, html: "<p>After</p>", plain: "After")
+
+        #expect(String(edited.characters).contains("After"))
     }
 }
 

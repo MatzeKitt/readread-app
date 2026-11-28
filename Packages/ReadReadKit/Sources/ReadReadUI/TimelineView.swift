@@ -576,11 +576,12 @@ private struct TimelineContent: View {
         return hasher.finalize()
     }
 
-    private func rowView(_ item: CachedItem, isSelected: Bool) -> AnyView {
+    private func rowView(_ item: CachedItem, isSelected: Bool, revision: Int) -> AnyView {
         let isSaved = savedItemIDs.contains(item.id)
         return AnyView(
             ItemRow(
                 item: item,
+                revision: revision,
                 sourceTitle: sourceTitles[item.sourceID],
                 sourceIconURLString: sourceIcons[item.sourceID],
                 replySubscriptionTitle: item.replySubscriptionID.flatMap { replySubscriptionTitles[$0] },

@@ -503,6 +503,13 @@ public actor RefreshEngine {
                 client: client,
                 hasTimeRemaining: budget.hasTimeRemaining
             )
+            // The walk never fetches a stored post again, so this is what keeps a poll's results
+            // moving. Housekeeping on the same terms as the parents above.
+            _ = try? await PollRefresh(modelContainer: container).refresh(
+                accountID: accountID,
+                client: client,
+                hasTimeRemaining: budget.hasTimeRemaining
+            )
             return outcome
         }
     }

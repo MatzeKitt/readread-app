@@ -22,7 +22,7 @@ final class StatusTextCache {
 
     static let shared = StatusTextCache()
 
-    private var texts: [String: AttributedString] = [:]
+    private var texts: [String: Entry] = [:]
     private var order: [String] = []
 
     /// Comfortably more than a screen holds, so scrolling back never re-parses, and small enough
@@ -38,17 +38,37 @@ final class StatusTextCache {
     /// itself is one tap away and shows in full.
     static let characterLimit = 500
 
+    /// What a parse was made from, kept beside it so an edit is noticed.
+    ///
+    /// The id alone is not enough: a stored post is rewritten in place when it is fetched again —
+    /// the opened post, the newest page of a refresh — and an edit then arrives under the same id.
+    /// Comparing the source costs a string comparison per draw, against the parse it saves.
+    private struct Source: Equatable {
+        var html: String?
+        var plain: String
+    }
+
+    private struct Entry {
+        var source: Source
+        var text: AttributedString
+    }
+
     /// The post's text with its formatting, or a plain fallback.
     ///
-    /// - Parameter id: The item id, which is what keys the cache. Safe because the content of a
-    ///   status never changes under a fixed id — an edited post arrives as a new revision that
-    ///   re-ingests the row, and `contentHTML` is written then, so keying on the id alone cannot
-    ///   serve stale text for long enough to matter.
+    /// - Parameter id: The item id, which keys the cache. A post whose markup has changed since it
+    ///   was parsed is parsed again under the same key.
     func text(id: String, html: String?, plain: String) -> AttributedString {
-        if let cached = texts[id] { return cached }
+        let source = Source(html: html, plain: plain)
+        if let cached = texts[id] {
+            if cached.source == source { return cached.text }
+            // Edited: replaced in place, keeping its place in the eviction order.
+            let rendered = Self.render(html: html, plain: plain)
+            texts[id] = Entry(source: source, text: rendered)
+            return rendered
+        }
 
         let rendered = Self.render(html: html, plain: plain)
-        texts[id] = rendered
+        texts[id] = Entry(source: source, text: rendered)
         order.append(id)
         while order.count > limit, let oldest = order.first {
             order.removeFirst()
@@ -71,11 +91,20 @@ final class StatusTextCache {
     /// Bounded far more tightly than the row cache. Rows are realised by the screenful while
     /// scrolling; full posts are read one thread at a time, and each one held here is the whole
     /// post rather than five hundred characters of it.
+    ///
+    /// Re-parsed when the markup differs from the parse's, like the row's — the pane's post is
+    /// fetched again when it is opened, and that is when an edit arrives.
     func fullText(id: String, html: String?, plain: String) -> AttributedString {
-        if let cached = fullTexts[id] { return cached }
+        let source = Source(html: html, plain: plain)
+        if let cached = fullTexts[id] {
+            if cached.source == source { return cached.text }
+            let rendered = Self.render(html: html, plain: plain, limit: nil)
+            fullTexts[id] = Entry(source: source, text: rendered)
+            return rendered
+        }
 
         let rendered = Self.render(html: html, plain: plain, limit: nil)
-        fullTexts[id] = rendered
+        fullTexts[id] = Entry(source: source, text: rendered)
         fullOrder.append(id)
         while fullOrder.count > fullLimit, let oldest = fullOrder.first {
             fullOrder.removeFirst()
@@ -84,7 +113,7 @@ final class StatusTextCache {
         return rendered
     }
 
-    private var fullTexts: [String: AttributedString] = [:]
+    private var fullTexts: [String: Entry] = [:]
     private var fullOrder: [String] = []
 
     /// A thread and the few posts read before it.

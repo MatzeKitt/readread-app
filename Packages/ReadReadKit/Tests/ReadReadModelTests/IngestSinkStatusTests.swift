@@ -165,6 +165,133 @@ struct IngestSinkStatusTests {
         #expect(try stored("h", in: container)?.cardURLString == nil)
     }
 
+    // MARK: - Refreshing stored rows
+
+    private func cursor(in container: ModelContainer) throws -> SyncCursor? {
+        try ModelContext(container).fetch(FetchDescriptor<SyncCursor>()).first
+    }
+
+    @Test("A refresh updates a stored row's live state")
+    func refreshUpdatesStoredRow() async throws {
+        let container = try ReadReadStore.inMemoryContainer()
+        let sink = SwiftDataIngestSink(modelContainer: container)
+        try await commit([item(id: "r1", engagement: StatusEngagement(favouriteCount: 1))], to: sink)
+
+        let closed = poll(votes: [5, 2], expired: true)
+        let updated = try await sink.refresh(
+            items: [item(
+                id: "r1",
+                engagement: StatusEngagement(favouriteCount: 9, isFavourited: true),
+                linkCard: card,
+                poll: closed
+            )],
+            requestedAt: .now
+        )
+
+        #expect(updated == 1)
+        let row = try #require(try stored("r1", in: container))
+        #expect(row.favouriteCount == 9)
+        #expect(row.isFavourited == true)
+        #expect(row.poll == closed)
+        #expect(row.linkCard == card)
+    }
+
+    /// Retention may have pruned it; writing it back would undo that.
+    @Test("A refresh never inserts a row")
+    func refreshNeverInserts() async throws {
+        let container = try ReadReadStore.inMemoryContainer()
+        let sink = SwiftDataIngestSink(modelContainer: container)
+
+        let updated = try await sink.refresh(items: [item(id: "r2", engagement: StatusEngagement())], requestedAt: .now)
+
+        #expect(updated == 0)
+        #expect(try stored("r2", in: container) == nil)
+    }
+
+    @Test("A refresh moves no cursor and keeps the arrival judgement")
+    func refreshLeavesCursorAndArrival() async throws {
+        let container = try ReadReadStore.inMemoryContainer()
+        let sink = SwiftDataIngestSink(modelContainer: container)
+        try await commit([item(id: "r3", engagement: StatusEngagement())], to: sink)
+        let before = try #require(try cursor(in: container))
+        let (continuation, pending) = (before.resumeContinuation, before.pendingHighestSeenID)
+
+        let context = ModelContext(container)
+        let row = try #require(try context.fetch(FetchDescriptor<CachedItem>()).first)
+        row.arrivedLate = true
+        try context.save()
+
+        try await sink.refresh(items: [item(id: "r3", engagement: StatusEngagement(replyCount: 4))], requestedAt: .now)
+
+        let after = try #require(try cursor(in: container))
+        #expect(after.resumeContinuation == continuation)
+        #expect(after.pendingHighestSeenID == pending)
+        #expect(try stored("r3", in: container)?.arrivedLate == true)
+        #expect(try stored("r3", in: container)?.replyCount == 4)
+    }
+
+    /// The race the column exists for: a refresh asked before the reader pressed Like, answered
+    /// after the server's answer to the Like was written.
+    @Test("A refresh older than the reader's last action keeps the counts and flags")
+    func refreshOlderThanInteractionKeepsEngagement() async throws {
+        let container = try ReadReadStore.inMemoryContainer()
+        let sink = SwiftDataIngestSink(modelContainer: container)
+        try await commit([item(id: "r4", engagement: StatusEngagement(favouriteCount: 1))], to: sink)
+
+        let requestedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let context = ModelContext(container)
+        let row = try #require(try context.fetch(FetchDescriptor<CachedItem>()).first)
+        row.favouriteCount = 2
+        row.isFavourited = true
+        row.interactedAt = requestedAt.addingTimeInterval(1)
+        try context.save()
+
+        let closed = poll(votes: [1], expired: true)
+        try await sink.refresh(
+            items: [item(id: "r4", engagement: StatusEngagement(favouriteCount: 1, isFavourited: false), poll: closed)],
+            requestedAt: requestedAt
+        )
+
+        let refreshed = try #require(try stored("r4", in: container))
+        #expect(refreshed.favouriteCount == 2)
+        #expect(refreshed.isFavourited == true)
+        // Everything the action did not touch is still taken.
+        #expect(refreshed.poll == closed)
+    }
+
+    @Test("A refresh newer than the reader's last action takes the counts")
+    func refreshNewerThanInteractionTakesEngagement() async throws {
+        let container = try ReadReadStore.inMemoryContainer()
+        let sink = SwiftDataIngestSink(modelContainer: container)
+        try await commit([item(id: "r5", engagement: StatusEngagement(favouriteCount: 1))], to: sink)
+
+        let requestedAt = Date(timeIntervalSince1970: 1_800_000_000)
+        let context = ModelContext(container)
+        let row = try #require(try context.fetch(FetchDescriptor<CachedItem>()).first)
+        row.interactedAt = requestedAt.addingTimeInterval(-1)
+        try context.save()
+
+        try await sink.refresh(
+            items: [item(id: "r5", engagement: StatusEngagement(favouriteCount: 7))],
+            requestedAt: requestedAt
+        )
+
+        #expect(try stored("r5", in: container)?.favouriteCount == 7)
+    }
+
+    /// Assigning even equal values marks a row changed, and a save makes every open timeline
+    /// re-measure it — on every refresh, for every post on the newest page.
+    @Test("An unchanged copy is not written")
+    func unchangedCopyIsSkipped() async throws {
+        let container = try ReadReadStore.inMemoryContainer()
+        let sink = SwiftDataIngestSink(modelContainer: container)
+        var copy = item(id: "r6", engagement: StatusEngagement(favouriteCount: 1))
+        copy.mastodonPayload = Data("{\"same\":true}".utf8)
+        try await commit([copy], to: sink)
+
+        #expect(try await sink.refresh(items: [copy], requestedAt: .now) == 0)
+    }
+
     // MARK: - Polls
 
     private func poll(votes: [Int?], expired: Bool = false) -> StatusPoll {

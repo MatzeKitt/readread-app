@@ -7,6 +7,13 @@ struct ItemRow: View {
 
     let item: CachedItem
 
+    /// Changes whenever a save rewrites the item. Not drawn.
+    ///
+    /// There so a row redrawn after a background save is not taken for the row already on screen:
+    /// it is the same `CachedItem` object with the same titles and sizes beside it, and SwiftUI may
+    /// keep the old drawing when every input compares equal. See `TimelineController.revision(of:)`.
+    var revision: Int
+
     /// Source name for the header line. Passed in rather than looked up per row, so scrolling does
     /// not issue a fetch per cell.
     var sourceTitle: String?
@@ -102,6 +109,7 @@ struct ItemRow: View {
 
     init(
         item: CachedItem,
+        revision: Int = 0,
         sourceTitle: String? = nil,
         sourceIconURLString: String? = nil,
         replySubscriptionTitle: String? = nil,
@@ -111,6 +119,7 @@ struct ItemRow: View {
         lineHeight: Double = ReadingSettings.defaultLineHeight
     ) {
         self.item = item
+        self.revision = revision
         self.sourceTitle = sourceTitle
         self.sourceIconURLString = sourceIconURLString
         self.replySubscriptionTitle = replySubscriptionTitle

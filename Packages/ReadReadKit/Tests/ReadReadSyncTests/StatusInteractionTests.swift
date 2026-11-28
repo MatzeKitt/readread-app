@@ -52,6 +52,28 @@ struct StatusInteractionTests {
         #expect(item.favouriteCount == 4)
     }
 
+    /// What keeps a refresh asked before the Like from putting the old counts back.
+    @Test("Writing an outcome records when the reader acted")
+    @MainActor
+    func applyStampsTheAction() {
+        let item = post()
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+
+        StatusInteractions.apply(
+            StatusInteractions.Outcome(
+                isFavourited: true,
+                isReblogged: nil,
+                favouriteCount: 4,
+                reblogCount: 2,
+                describesOwningAccount: false
+            ),
+            to: item,
+            at: date
+        )
+
+        #expect(item.interactedAt == date)
+    }
+
     /// The case worth having a test for. Boosting as a *second* account and then recording
     /// `isReblogged` on this row would make it offer "Remove Boost" to the first account — which
     /// would either fail or, worse, undo a boost that account never made.

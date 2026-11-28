@@ -119,23 +119,30 @@ struct RenderableStatus: Identifiable, Sendable {
 /// One entry, because there is one post being read. The other posts in a thread arrive from the
 /// network already in this shape and never come through here.
 ///
-/// Keyed on the item's id alone, which is the same bargain ``StatusTextCache`` makes: an edited
-/// post is re-ingested under a new revision, and the only way to serve something stale is for the
-/// payload of the post currently on screen to be rewritten underneath it.
+/// Keyed on the item's id, its payload and its poll, because the post on screen is rewritten
+/// underneath it: opening a post fetches it again (`StatusRefresh`), and the refresh updates its
+/// poll. Comparing the payload is a byte comparison, far cheaper than the decode it saves — and
+/// reading it here is also what makes the pane redraw when it changes.
 @MainActor
 enum RenderableStatusCache {
 
     private static var cachedID: String?
+    private static var cachedPayload: Data?
+    private static var cachedPoll: StatusPoll?
     private static var cached: RenderableStatus?
 
     private static var cachedParentID: String?
     private static var cachedParent: RenderableStatus?
 
     static func status(for item: CachedItem) -> RenderableStatus {
-        if let cached, cachedID == item.id { return cached }
+        let payload = item.mastodonPayload
+        let poll = item.poll
+        if let cached, cachedID == item.id, cachedPayload == payload, cachedPoll == poll { return cached }
 
         let status = RenderableStatus(item)
         cachedID = item.id
+        cachedPayload = payload
+        cachedPoll = poll
         cached = status
         return status
     }
@@ -185,6 +192,12 @@ extension RenderableStatus {
             if item.replyParentIsQuote {
                 contentHTML = QuoteFallback.removing(from: contentHTML)
                 plainText = HTMLText.plainText(from: contentHTML)
+            }
+            // From the columns once they have been examined, which is where `PollRefresh` writes
+            // the current results — the payload keeps the ones from when the post arrived. So the
+            // pane and the row show the same tallies.
+            if item.pollID != nil {
+                poll = item.poll.map(RenderablePoll.init)
             }
             return
         }

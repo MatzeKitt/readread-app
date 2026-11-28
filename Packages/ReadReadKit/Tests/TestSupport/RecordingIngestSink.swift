@@ -112,4 +112,19 @@ public actor RecordingIngestSink: IngestSink {
     public func upsertSources(_ newSources: [IngestedSource], accountID: UUID) async throws {
         sources = newSources
     }
+
+    /// Every refresh, in order, with the ids it was handed.
+    public private(set) var refreshes: [[String]] = []
+
+    /// Like the real store: only items already committed are updated, nothing is inserted.
+    @discardableResult
+    public func refresh(items newItems: [IngestedItem], requestedAt: Date) async throws -> Int {
+        refreshes.append(newItems.map(\.id))
+        var updated = 0
+        for item in newItems where items[item.id] != nil {
+            items[item.id] = item
+            updated += 1
+        }
+        return updated
+    }
 }

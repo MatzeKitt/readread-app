@@ -55,7 +55,14 @@ protocol TimelineSurface: AnyObject {
     /// Redraws the rows on screen, for a change in what they show rather than in which rows there are.
     func reconfigureVisibleRows()
 
-    /// Forgets anything measured for these items, whose contents changed in the store.
+    /// Forgets anything measured for these items, whose contents changed in the store, and redraws
+    /// the ones on screen.
+    ///
+    /// The redraw has to be asked for. A save from a background context — a refresh, the poll
+    /// check, the opened post fetched again — reaches the main context's objects only when they
+    /// are fetched again, and even then without notifying anything observing them, so a row on
+    /// screen would keep its old figures. Redrawing a row fetches its item again. See
+    /// ``revision(of:)``.
     func invalidate(itemIDs: Set<String>)
 
     /// Swaps the given rows for blanks of the same height, for items deleted from the store while
@@ -123,6 +130,9 @@ final class TimelineController {
     @ObservationIgnored private let counts: ThresholdCounts
     @ObservationIgnored private let builder: TimelineSnapshotBuilder
     @ObservationIgnored private let saves = NotificationRegistration()
+
+    /// How often each item on screen has been rewritten by a save. See ``revision(of:)``.
+    @ObservationIgnored private var revisions: [String: Int] = [:]
 
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var hasStarted = false
@@ -319,6 +329,15 @@ final class TimelineController {
         snapshot.rows.indices.contains(row) ? snapshot.rows[row].id : nil
     }
 
+    /// A number that changes whenever a save rewrites the item, handed to its row.
+    ///
+    /// A redrawn row is otherwise built from exactly the inputs it had — the same `CachedItem`
+    /// object, the same titles and sizes — and SwiftUI may then keep the old drawing. This is the
+    /// one input that differs, so the row is drawn again from the item's current values.
+    func revision(of itemID: String) -> Int {
+        revisions[itemID] ?? 0
+    }
+
     func item(at row: Int) -> CachedItem? {
         itemID(at: row).flatMap(item(withID:))
     }
@@ -339,8 +358,11 @@ final class TimelineController {
             if !rows.isEmpty { surface?.blank(rows: rows) }
         }
         if !change.updated.isEmpty {
-            let ids = snapshot.rows.lazy.filter { change.updated.contains($0.persistentID) }.map(\.id)
-            if !ids.isEmpty { surface?.invalidate(itemIDs: Set(ids)) }
+            let ids = Set(snapshot.rows.lazy.filter { change.updated.contains($0.persistentID) }.map(\.id))
+            if !ids.isEmpty {
+                for id in ids { revisions[id, default: 0] += 1 }
+                surface?.invalidate(itemIDs: ids)
+            }
         }
         scheduleRebuild()
         // A pull may have brought another device's position in.
