@@ -202,6 +202,15 @@ struct ItemRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
+                // Straight under the words it asks about, where the reading pane puts it too. In
+                // the row and not only in the pane, because a poll's options are most of what the
+                // post says: "Which one?" with the choices hidden behind a click is half a post.
+                // From the columns, never from the payload — see ``CachedItem/poll``.
+                if let poll = item.poll {
+                    PollView(poll: RenderablePoll(poll), contentScale: bodyScale)
+                        .padding(.top, 2)
+                }
+
                 if !item.attachments.isEmpty {
                     StatusMediaStrip(
                         attachments: item.attachments,

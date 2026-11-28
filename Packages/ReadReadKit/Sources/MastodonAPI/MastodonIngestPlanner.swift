@@ -483,6 +483,8 @@ public struct MastodonIngestPlanner: Sendable {
             // card of its own, so reading it from the outer status would drop the preview from
             // every boosted link in the timeline.
             linkCard: Self.linkCard(from: display.card),
+            // From the displayed status as well: a boost wrapper has no poll of its own.
+            poll: Self.poll(from: display.poll),
             // Taken from the displayed status, not the wrapper: a boost's own counts are always
             // zero, so reading them from the outer status would report every boosted post in the
             // timeline as having reached nobody.
@@ -529,6 +531,25 @@ public struct MastodonIngestPlanner: Sendable {
             imageURLString: card.image
         )
         return mapped.isShowable ? mapped : nil
+    }
+
+    /// Maps Mastodon's poll onto the store's shape.
+    ///
+    /// Shared with `StatusBackfill` and with the views, like ``linkCard(from:)``, so the list row
+    /// and the reading pane cannot disagree about what a poll says.
+    ///
+    /// Nil for a poll with no id or no options. The first would be stored as the *no poll*
+    /// sentinel anyway, and the second would draw an empty box under the post.
+    public static func poll(from poll: MastodonPoll?) -> StatusPoll? {
+        guard let poll, !poll.id.isEmpty, !poll.options.isEmpty else { return nil }
+        return StatusPoll(
+            id: poll.id,
+            options: poll.options.map { StatusPoll.Option(title: $0.title, votes: $0.votesCount) },
+            votesCount: poll.votesCount,
+            isExpired: poll.expired,
+            allowsMultiple: poll.multiple,
+            expiresAt: poll.expiresAt
+        )
     }
 
     /// Shared with `StatusBackfill`, which rebuilds attachments for rows written before they

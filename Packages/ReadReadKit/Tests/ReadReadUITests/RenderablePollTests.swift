@@ -1,5 +1,6 @@
 import Foundation
 import MastodonAPI
+import ReadReadModel
 import Testing
 
 @testable import ReadReadUI
@@ -29,7 +30,7 @@ struct RenderablePollTests {
         """
         // Built through the real decoder so the fixture cannot drift from the wire shape.
         let decoded = try! JSONDecoder.mastodon.decode(MastodonPoll.self, from: Data(json.utf8))
-        return RenderablePoll(decoded)
+        return RenderablePoll(MastodonIngestPlanner.poll(from: decoded)!)
     }
 
     @Test("A single-choice poll's bars are shares of the total")
@@ -74,6 +75,37 @@ struct RenderablePollTests {
 
         #expect(subject.share(of: subject.options[0]) == 0)
         #expect(subject.percentage(of: subject.options[0]) == 0)
+    }
+
+    /// The list keeps a row long after it was fetched, so the server's `expired` can be stale.
+    @Test("A poll whose end has passed reads as ended even if the snapshot says running")
+    func pastExpiryHasEnded() throws {
+        var subject = poll([1, 2], total: 3)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+        #expect(!subject.hasEnded(at: now))
+
+        subject.expiresAt = now.addingTimeInterval(3_600)
+        #expect(!subject.hasEnded(at: now))
+
+        subject.expiresAt = now.addingTimeInterval(-3_600)
+        #expect(subject.hasEnded(at: now))
+
+        // And the server's own answer stands regardless of the date.
+        #expect(poll([1], total: 1, expired: true).hasEnded(at: now))
+    }
+
+    @Test("A poll in the store reads the same as the one it was mapped from")
+    func storedPollMatchesNetwork() {
+        let fromNetwork = poll([nil, nil], total: 4, multiple: true)
+        let fromStore = RenderablePoll(StatusPoll(
+            id: "1",
+            options: [StatusPoll.Option(title: "o"), StatusPoll.Option(title: "o")],
+            votesCount: 4,
+            allowsMultiple: true
+        ))
+
+        #expect(fromStore == fromNetwork)
     }
 
     @Test("An option cannot exceed a full bar")

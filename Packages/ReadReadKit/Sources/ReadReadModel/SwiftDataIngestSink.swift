@@ -249,6 +249,9 @@ public actor SwiftDataIngestSink: IngestSink {
             // re-ingest is where a card first appears.
             if item.kind == .status {
                 existing.linkCard = item.linkCard
+                // Likewise, and live in the same way: the tallies move while the poll runs, and a
+                // re-ingest is where the row learns the new ones — or that it has closed.
+                existing.poll = item.poll
             }
             // Only when the planner actually looked. Nil is "did not ask", and overwriting a
             // parent already found with that would blank it on every re-ingest that ran short of
@@ -294,6 +297,7 @@ public actor SwiftDataIngestSink: IngestSink {
             // Kept even when nil, which for a status records *examined, no card*. The
             // initialiser is what limits that to statuses.
             linkCard: item.linkCard,
+            poll: item.poll,
             inReplyToStatusID: item.engagement?.inReplyToStatusID,
             replySubscriptionID: item.replySubscriptionID,
             duplicateKey: item.duplicateKey,

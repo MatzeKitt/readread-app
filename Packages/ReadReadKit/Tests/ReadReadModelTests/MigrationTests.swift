@@ -154,6 +154,8 @@ struct MigrationTests {
         // link previews and Like state would never appear on anything already in the store.
         #expect(item.cardURLString == nil)
         #expect(item.linkCard == nil)
+        #expect(item.pollID == nil)
+        #expect(item.poll == nil)
         #expect(item.isFavourited == nil)
         #expect(item.isReblogged == nil)
 

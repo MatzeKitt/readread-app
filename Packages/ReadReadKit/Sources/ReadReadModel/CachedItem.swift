@@ -240,6 +240,26 @@ public final class CachedItem {
     public var cardSummary: String?
     public var cardImageURLString: String?
 
+    /// The post's poll, as columns. See ``StatusPoll``.
+    ///
+    /// Columns rather than one encoded value, for the reason the link card's are: the timeline
+    /// draws the poll on every row that has one, and a row must not decode JSON to draw itself.
+    /// Rebuilt on read by ``poll``.
+    ///
+    /// ``pollID`` carries the same three states as ``cardURLString``. Nil means *not examined* — a
+    /// row written before these columns existed — and `StatusBackfill` resolves those from the
+    /// payload already stored. An empty string means examined and there is no poll, which is true
+    /// of nearly every post. An id means there is one.
+    ///
+    /// A snapshot, like the engagement counts: the tallies are as of the last ingest, and a
+    /// re-ingest refreshes them.
+    public var pollID: String?
+    public var pollOptions: [StatusPoll.Option] = []
+    public var pollVotesCount: Int = 0
+    public var pollIsExpired: Bool = false
+    public var pollAllowsMultiple: Bool = false
+    public var pollExpiresAt: Date?
+
     /// The status this one replies to, when it is a reply.
     ///
     /// Kept so the detail view knows a post sits inside a conversation before it has fetched
@@ -342,6 +362,7 @@ public final class CachedItem {
         isFavourited: Bool? = nil,
         isReblogged: Bool? = nil,
         linkCard: LinkCard? = nil,
+        poll: StatusPoll? = nil,
         inReplyToStatusID: String? = nil,
         replySubscriptionID: UUID? = nil,
         duplicateKey: String? = nil,
@@ -381,6 +402,8 @@ public final class CachedItem {
         // notion of a card for a backfill to go looking for.
         if kind == .status {
             self.linkCard = linkCard
+            // The same asymmetry, for the same reason: nil records *examined, no poll*.
+            self.poll = poll
         }
         self.inReplyToStatusID = inReplyToStatusID
         self.replySubscriptionID = replySubscriptionID
@@ -443,6 +466,33 @@ public final class CachedItem {
             cardTitle = newValue?.title
             cardSummary = newValue?.summary
             cardImageURLString = newValue?.imageURLString
+        }
+    }
+
+    /// The poll, or nil when there is none — or when nothing has looked yet.
+    ///
+    /// Both kinds of absence read the same, as with ``linkCard``, and setting it works the same
+    /// way: assigning `nil` writes the empty-string sentinel, which records *examined, no poll*
+    /// rather than reverting the row to unexamined.
+    public var poll: StatusPoll? {
+        get {
+            guard let pollID, !pollID.isEmpty else { return nil }
+            return StatusPoll(
+                id: pollID,
+                options: pollOptions,
+                votesCount: pollVotesCount,
+                isExpired: pollIsExpired,
+                allowsMultiple: pollAllowsMultiple,
+                expiresAt: pollExpiresAt
+            )
+        }
+        set {
+            pollID = newValue?.id ?? ""
+            pollOptions = newValue?.options ?? []
+            pollVotesCount = newValue?.votesCount ?? 0
+            pollIsExpired = newValue?.isExpired ?? false
+            pollAllowsMultiple = newValue?.allowsMultiple ?? false
+            pollExpiresAt = newValue?.expiresAt
         }
     }
 

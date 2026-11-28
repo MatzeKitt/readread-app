@@ -17,7 +17,8 @@ struct IngestSinkStatusTests {
     private func item(
         id: String,
         engagement: StatusEngagement?,
-        linkCard: LinkCard? = nil
+        linkCard: LinkCard? = nil,
+        poll: StatusPoll? = nil
     ) -> IngestedItem {
         IngestedItem(
             id: id,
@@ -30,6 +31,7 @@ struct IngestSinkStatusTests {
             sortKey: SortKey(millis: 1_700_000_000_000, id: id),
             ingestKey: SortKey(millis: 1_700_000_000_000, id: id),
             linkCard: linkCard,
+            poll: poll,
             engagement: engagement,
             providerID: id
         )
@@ -161,6 +163,70 @@ struct IngestSinkStatusTests {
         try await commit([article], to: sink)
 
         #expect(try stored("h", in: container)?.cardURLString == nil)
+    }
+
+    // MARK: - Polls
+
+    private func poll(votes: [Int?], expired: Bool = false) -> StatusPoll {
+        StatusPoll(
+            id: "77",
+            options: votes.enumerated().map { StatusPoll.Option(title: "Option \($0.offset)", votes: $0.element) },
+            votesCount: votes.compactMap { $0 }.reduce(0, +),
+            isExpired: expired,
+            allowsMultiple: true,
+            expiresAt: Date(timeIntervalSince1970: 1_700_086_400)
+        )
+    }
+
+    @Test("A post's poll is stored as columns and read back whole")
+    func pollIsStored() async throws {
+        let container = try ReadReadStore.inMemoryContainer()
+        let sink = SwiftDataIngestSink(modelContainer: container)
+        let expected = poll(votes: [nil, nil])
+
+        try await commit([item(id: "p1", engagement: StatusEngagement(), poll: expected)], to: sink)
+
+        // Hidden tallies included: nil must come back as nil, not as zero votes.
+        #expect(try stored("p1", in: container)?.poll == expected)
+    }
+
+    /// Nearly no post has a poll, so "examined, none" has to be a stored answer — otherwise the
+    /// backfill re-decodes every post on every launch.
+    @Test("A post with no poll is stored as examined")
+    func pollessPostIsExamined() async throws {
+        let container = try ReadReadStore.inMemoryContainer()
+        let sink = SwiftDataIngestSink(modelContainer: container)
+
+        try await commit([item(id: "p2", engagement: StatusEngagement())], to: sink)
+
+        #expect(try stored("p2", in: container)?.pollID == "")
+        #expect(try stored("p2", in: container)?.poll == nil)
+    }
+
+    /// The tallies move while the poll runs, and the row only learns them from a re-ingest.
+    @Test("A re-ingest refreshes the tallies")
+    func pollRefreshesOnReingest() async throws {
+        let container = try ReadReadStore.inMemoryContainer()
+        let sink = SwiftDataIngestSink(modelContainer: container)
+        let closed = poll(votes: [5, 2], expired: true)
+
+        try await commit([item(id: "p3", engagement: StatusEngagement(), poll: poll(votes: [nil, nil]))], to: sink)
+        try await commit([item(id: "p3", engagement: StatusEngagement(), poll: closed)], to: sink)
+
+        #expect(try stored("p3", in: container)?.poll == closed)
+    }
+
+    @Test("An article gets no poll column at all")
+    func articleHasNoPollColumn() async throws {
+        let container = try ReadReadStore.inMemoryContainer()
+        let sink = SwiftDataIngestSink(modelContainer: container)
+
+        var article = item(id: "p4", engagement: nil)
+        article.kind = .article
+
+        try await commit([article], to: sink)
+
+        #expect(try stored("p4", in: container)?.pollID == nil)
     }
 
     // MARK: - Like and Boost state

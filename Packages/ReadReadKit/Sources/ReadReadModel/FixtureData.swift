@@ -124,6 +124,9 @@ public enum FixtureData {
                 // the others: that is what a real ingest writes, and a fixture that leaves them
                 // unanswered would be testing the pre-migration state instead.
                 boostedByName: offset % 4 == 1 ? "Ada Lovelace" : "",
+                // The columns as well as the payload, as a real ingest writes both: the row draws
+                // the poll from the columns and the reading pane from the payload.
+                poll: post.poll,
                 mastodonPayload: statusPayload(
                     post: post,
                     statusID: "1099\(1000 + offset)",
@@ -350,11 +353,35 @@ public enum FixtureData {
         let handle: String
         let html: String
 
-        /// This post's poll, as the JSON object Mastodon would send, or `nil` for no poll.
+        /// This post's poll, or `nil` for none.
+        var poll: StatusPoll?
+
+        /// ``poll`` as the JSON object Mastodon would send, for the payload.
         ///
-        /// Without a payload the status view falls back to the plain columns, so a poll is
-        /// unreachable in fixtures otherwise.
-        var pollJSON: String?
+        /// Generated from the same value the columns are written from, so the row and the reading
+        /// pane cannot be shown two different polls.
+        var pollJSON: String? {
+            guard let poll else { return nil }
+            let options = poll.options
+                .map { option in
+                    let votes = option.votes.map(String.init) ?? "null"
+                    return #"{ "title": "\#(FixtureData.jsonEscaped(option.title))", "votes_count": \#(votes) }"#
+                }
+                .joined(separator: ", ")
+            let expiresAt = poll.expiresAt
+                .map { "\"\(ISO8601DateFormatter.fixtureFormatter().string(from: $0))\"" } ?? "null"
+            return """
+            {
+              "id": "\(poll.id)",
+              "expires_at": \(expiresAt),
+              "expired": \(poll.isExpired),
+              "multiple": \(poll.allowsMultiple),
+              "votes_count": \(poll.votesCount),
+              "voters_count": \(poll.votesCount),
+              "options": [\(options)]
+            }
+            """
+        }
 
         /// Custom emoji, as the JSON array Mastodon would send.
         var emojisJSON: String = "[]"
@@ -372,21 +399,17 @@ public enum FixtureData {
             author: "Poll Bot :blobcat:",
             handle: "pollbot",
             html: "<p>Which ordering should a reader default to? :blobcat: :rust:</p>",
-            pollJSON: """
-            {
-              "id": "42",
-              "expires_at": "2099-01-01T00:00:00.000Z",
-              "expired": false,
-              "multiple": false,
-              "votes_count": 137,
-              "voters_count": 137,
-              "options": [
-                { "title": "Published date", "votes_count": 96 },
-                { "title": "When it arrived", "votes_count": 34 },
-                { "title": "Whatever the server says", "votes_count": 7 }
-              ]
-            }
-            """,
+            poll: StatusPoll(
+                id: "42",
+                options: [
+                    StatusPoll.Option(title: "Published date", votes: 96),
+                    StatusPoll.Option(title: "When it arrived", votes: 34),
+                    StatusPoll.Option(title: "Whatever the server says", votes: 7),
+                ],
+                votesCount: 137,
+                // 2099-01-01, far enough out that the fixture poll never reads as closed.
+                expiresAt: Date(timeIntervalSince1970: 4_070_908_800)
+            ),
             emojisJSON: """
             [
               { "shortcode": "blobcat", "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAANElEQVR42mP4tUWDgRKMTfA/AYzXgP9EYqwG/CcRoxjwn0w8asDwMoDihESVpEyVzEQyBgC/C4FzlFzsGgAAAABJRU5ErkJggg==", "static_url": null, "visible_in_picker": true },
