@@ -88,8 +88,10 @@ scrolling to behave as it does on a real account.
 ## Installing and updating on the Mac
 
 Download `ReadRead-x.y.z.zip` from the [latest release](https://github.com/MatzeKitt/readread-app/releases/latest)
-and move `ReadRead.app` to Applications. The app isn't notarized, so macOS blocks the first launch:
-open it once, then go to System Settings → Privacy & Security and click "Open Anyway".
+and move `ReadRead.app` to Applications. Releases are signed with Developer ID and notarized, so the
+app opens without a Gatekeeper warning. Releases before Developer ID signing were ad-hoc signed.
+For those, macOS blocks the first launch: open it once, then go to System Settings → Privacy &
+Security and click "Open Anyway".
 
 After that, ReadRead updates itself with [Sparkle](https://sparkle-project.org). It checks for
 updates once a day, or whenever you choose ReadRead → Check for Updates…. Automatic installation
@@ -127,6 +129,30 @@ The [release workflow](.github/workflows/release.yml) uses the tag as the app ve
 notes come from the tag message. A lightweight tag gets a list of commits since the previous tag
 instead. The workflow publishes the zipped app together with `appcast.xml`, the Sparkle feed the
 app reads from the latest release.
+
+The workflow signs the app with the Developer ID Application certificate and the hardened runtime.
+It exports the archive with [ExportOptions-DeveloperID.plist](Config/ExportOptions-DeveloperID.plist),
+which re-signs Sparkle's nested helpers, and then notarizes it and staples the ticket. That needs
+these repository secrets:
+
+| Secret | Content |
+| --- | --- |
+| `DEVELOPER_ID_P12` | The certificate and its private key as a `.p12`, base64-encoded |
+| `DEVELOPER_ID_P12_PASSWORD` | The `.p12`'s export password |
+| `NOTARY_KEY` | An App Store Connect API key (`.p8` file content), Developer role |
+| `NOTARY_KEY_ID` | That key's ID |
+| `NOTARY_ISSUER_ID` | The issuer ID shown above the team keys |
+
+```sh
+base64 -i DeveloperID.p12 | gh secret set DEVELOPER_ID_P12
+gh secret set DEVELOPER_ID_P12_PASSWORD
+gh secret set NOTARY_KEY < AuthKey_XXXXXXXXXX.p8
+gh secret set NOTARY_KEY_ID
+gh secret set NOTARY_ISSUER_ID
+```
+
+The API key is created in App Store Connect under Users and Access → Integrations → Team Keys.
+`gh secret set` without input asks for the value.
 
 Updates are signed with an EdDSA key. The public key is `SUPublicEDKey` in
 [project.yml](project.yml). The private key lives in the login keychain under the account

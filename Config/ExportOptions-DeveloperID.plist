@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Used by `.github/workflows/release.yml` to export the Mac archive for distribution
+	     outside the App Store. The export re-signs every nested bundle, Sparkle's XPC services
+	     and helper app included, with the Developer ID certificate and a secure timestamp, which
+	     notarization requires. No provisioning profile: the Mac's entitlements need none. -->
+	<key>method</key>
+	<string>developer-id</string>
+	<key>signingStyle</key>
+	<string>manual</string>
+	<key>signingCertificate</key>
+	<string>Developer ID Application</string>
+	<key>teamID</key>
+	<string>QR2CW5GWB2</string>
+	<key>destination</key>
+	<string>export</string>
+</dict>
+</plist>
