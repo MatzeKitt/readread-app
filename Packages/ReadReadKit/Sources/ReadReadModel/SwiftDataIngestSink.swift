@@ -179,6 +179,59 @@ public actor SwiftDataIngestSink: IngestSink {
         return lateArrivals
     }
 
+    /// Brings rows already in the store up to date with a fresh copy from the server.
+    ///
+    /// For posts the timeline walk will never write again — it stops at the first id it already
+    /// knows. Their counts, the reader's Like and Boost state, the poll, the link card and any edit
+    /// to the text live on the server and move after the post arrived; this is how the row learns.
+    ///
+    /// What sets it apart from ``commit(items:accountID:streamKey:resumeContinuation:pendingHighestSeenID:)``:
+    ///
+    /// - **Never inserts.** An item with no row is skipped. Retention may have pruned it, and
+    ///   writing it back would undo that; or it was never part of what this list shows.
+    /// - **Touches no cursor**, so it can run outside a walk and cannot move where one resumes.
+    /// - **Makes no arrival judgement.** `arrivedLate` stays what it was decided to be.
+    ///
+    /// - Parameter requestedAt: When the server was asked. A row the reader liked, boosted or
+    ///   replied to after that keeps its counts and flags: the copy predates the reader's action,
+    ///   and the answer to the action is the newer of the two. See ``CachedItem/interactedAt``.
+    /// - Returns: How many rows were updated.
+    @discardableResult
+    public func refresh(items: [IngestedItem], requestedAt: Date) throws -> Int {
+        var updated = 0
+        for item in items {
+            let id = item.id
+            var descriptor = FetchDescriptor<CachedItem>(predicate: #Predicate { $0.id == id })
+            descriptor.fetchLimit = 1
+            guard let existing = try modelContext.fetch(descriptor).first else { continue }
+            // The same bytes are the same post: the payload is the status as encoded by one
+            // encoder, counts, flags and poll included. Skipped, because assigning even equal
+            // values marks the row changed, and a save tells every open timeline to re-measure it.
+            if let payload = item.mastodonPayload, payload == existing.mastodonPayload { continue }
+
+            let hidden = shouldHide.map { $0(FilterSubject(item, sourceTitle: sourceTitle(for: item.sourceID))) } ?? false
+            let searchText = SearchText.make(
+                title: item.title,
+                authorName: item.authorName,
+                authorHandle: item.authorHandle,
+                body: item.bodyText ?? HTMLText.plainText(from: item.contentHTML)
+            )
+            let actedOnSince = existing.interactedAt.map { $0 > requestedAt } ?? false
+            update(existing, with: item, hidden: hidden, searchText: searchText, keepsEngagement: actedOnSince)
+            updated += 1
+        }
+        guard updated > 0 else { return 0 }
+
+        // An edit can change the filter answer, and with it which account's copy All Items shows.
+        try DuplicateElection.reelect(keys: items.compactMap(\.duplicateKey), in: modelContext)
+        // Only when something changed: a save notifies every open timeline, which re-measures its
+        // visible rows.
+        if modelContext.hasChanges {
+            try modelContext.save()
+        }
+        return updated
+    }
+
     /// Inserts or updates one item.
     ///
     /// An explicit fetch-then-update rather than relying on the `#Unique` upsert, because a
@@ -203,68 +256,7 @@ public actor SwiftDataIngestSink: IngestSink {
         )
 
         if let existing = try? modelContext.fetch(descriptor).first {
-            // Content can legitimately change — a corrected article, an edited post — so the body
-            // is refreshed, but the arrival judgement is left alone.
-            existing.title = item.title
-            existing.authorName = item.authorName
-            existing.authorHandle = item.authorHandle
-            existing.urlString = item.urlString
-            existing.contentHTML = item.contentHTML
-            existing.excerpt = item.excerpt
-            existing.searchText = searchText
-            existing.publishedAt = item.publishedAt
-            existing.sortKey = item.sortKey
-            existing.folderName = item.folderName
-            existing.iconURLString = item.iconURLString ?? existing.iconURLString
-            existing.attachments = item.attachments
-            existing.isSensitive = item.isSensitive ?? existing.isSensitive
-            existing.mastodonPayload = item.mastodonPayload ?? existing.mastodonPayload
-            existing.isFilteredOut = hidden
-            // Kept when the planner did not say, like the payload: nil is "did not derive one", and
-            // blanking a known key would put the post back into All Items a second time.
-            existing.duplicateKey = item.duplicateKey ?? existing.duplicateKey
-            // Refreshed on every re-ingest, unlike `arrivedLate`: these are a live property of the
-            // post on the server, and a boost count frozen at first sight would be worse than not
-            // showing one at all.
-            if let engagement = item.engagement {
-                existing.replyCount = engagement.replyCount
-                existing.reblogCount = engagement.reblogCount
-                existing.favouriteCount = engagement.favouriteCount
-                existing.inReplyToStatusID = engagement.inReplyToStatusID
-                // Written even when nil, unlike the icon and the payload above: nil here is a
-                // fact — this arrival was not a boost — and carrying the previous value forward
-                // would leave a post that someone once boosted attributed to them for ever.
-                // Empty rather than nil, so it also counts as *answered* for the backfill.
-                existing.boostedByName = engagement.boostedByName ?? ""
-                // Carried forward when the server did not say, unlike the counts above. A missing
-                // answer is not the same as "no longer favourited", and overwriting a known `true`
-                // with nil would make a liked post offer Like again after a refresh.
-                existing.isFavourited = engagement.isFavourited ?? existing.isFavourited
-                existing.isReblogged = engagement.isReblogged ?? existing.isReblogged
-            }
-            // Assigned for every status, including when there is no card, because the setter
-            // writes the empty-string sentinel for nil — which is what records the row as
-            // *examined* and keeps it out of the backfill's search. A card is also a live property
-            // of the post: an instance often resolves one minutes after the post arrived, so a
-            // re-ingest is where a card first appears.
-            if item.kind == .status {
-                existing.linkCard = item.linkCard
-                // Likewise, and live in the same way: the tallies move while the poll runs, and a
-                // re-ingest is where the row learns the new ones — or that it has closed.
-                existing.poll = item.poll
-            }
-            // Only when the planner actually looked. Nil is "did not ask", and overwriting a
-            // parent already found with that would blank it on every re-ingest that ran short of
-            // time.
-            if let lookup = item.replyParent {
-                existing.record(lookup)
-            }
-            // Only ever set, never cleared, by ingest: the home walk carries no subscription, and
-            // a reply it sees again must stay in the list it was subscribed into. Removing the
-            // subscription is what clears it.
-            if let subscriptionID = item.replySubscriptionID {
-                existing.replySubscriptionID = subscriptionID
-            }
+            update(existing, with: item, hidden: hidden, searchText: searchText, keepsEngagement: false)
             return
         }
 
@@ -308,6 +300,84 @@ public actor SwiftDataIngestSink: IngestSink {
             inserted.record(lookup)
         }
         modelContext.insert(inserted)
+    }
+
+    /// Writes a fetched item over the row already holding it.
+    ///
+    /// - Parameter keepsEngagement: Leaves the counts and the reader's own Like and Boost state as
+    ///   they are. For a refresh that asked the server before the reader last acted on the post —
+    ///   see ``CachedItem/interactedAt``.
+    private func update(
+        _ row: CachedItem,
+        with item: IngestedItem,
+        hidden: Bool,
+        searchText: String,
+        keepsEngagement: Bool
+    ) {
+        // Content can legitimately change — a corrected article, an edited post — so the body
+        // is refreshed, but the arrival judgement is left alone.
+        row.title = item.title
+        row.authorName = item.authorName
+        row.authorHandle = item.authorHandle
+        row.urlString = item.urlString
+        row.contentHTML = item.contentHTML
+        row.excerpt = item.excerpt
+        row.searchText = searchText
+        row.publishedAt = item.publishedAt
+        row.sortKey = item.sortKey
+        row.folderName = item.folderName
+        row.iconURLString = item.iconURLString ?? row.iconURLString
+        row.attachments = item.attachments
+        row.isSensitive = item.isSensitive ?? row.isSensitive
+        row.mastodonPayload = item.mastodonPayload ?? row.mastodonPayload
+        row.isFilteredOut = hidden
+        // Kept when the planner did not say, like the payload: nil is "did not derive one", and
+        // blanking a known key would put the post back into All Items a second time.
+        row.duplicateKey = item.duplicateKey ?? row.duplicateKey
+        // Refreshed on every re-ingest, unlike `arrivedLate`: these are a live property of the
+        // post on the server, and a boost count frozen at first sight would be worse than not
+        // showing one at all.
+        if let engagement = item.engagement {
+            if !keepsEngagement {
+                row.replyCount = engagement.replyCount
+                row.reblogCount = engagement.reblogCount
+                row.favouriteCount = engagement.favouriteCount
+                // Carried forward when the server did not say, unlike the counts above. A missing
+                // answer is not the same as "no longer favourited", and overwriting a known `true`
+                // with nil would make a liked post offer Like again after a refresh.
+                row.isFavourited = engagement.isFavourited ?? row.isFavourited
+                row.isReblogged = engagement.isReblogged ?? row.isReblogged
+            }
+            row.inReplyToStatusID = engagement.inReplyToStatusID
+            // Written even when nil, unlike the icon and the payload above: nil here is a
+            // fact — this arrival was not a boost — and carrying the previous value forward
+            // would leave a post that someone once boosted attributed to them for ever.
+            // Empty rather than nil, so it also counts as *answered* for the backfill.
+            row.boostedByName = engagement.boostedByName ?? ""
+        }
+        // Assigned for every status, including when there is no card, because the setter
+        // writes the empty-string sentinel for nil — which is what records the row as
+        // *examined* and keeps it out of the backfill's search. A card is also a live property
+        // of the post: an instance often resolves one minutes after the post arrived, so a
+        // re-ingest is where a card first appears.
+        if item.kind == .status {
+            row.linkCard = item.linkCard
+            // Likewise, and live in the same way: the tallies move while the poll runs, and a
+            // re-ingest is where the row learns the new ones — or that it has closed.
+            row.poll = item.poll
+        }
+        // Only when the planner actually looked. Nil is "did not ask", and overwriting a
+        // parent already found with that would blank it on every re-ingest that ran short of
+        // time.
+        if let lookup = item.replyParent {
+            row.record(lookup)
+        }
+        // Only ever set, never cleared, by ingest: the home walk carries no subscription, and
+        // a reply it sees again must stay in the list it was subscribed into. Removing the
+        // subscription is what clears it.
+        if let subscriptionID = item.replySubscriptionID {
+            row.replySubscriptionID = subscriptionID
+        }
     }
 
     /// The title of a source, memoised for the duration of the run.

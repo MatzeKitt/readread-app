@@ -21,7 +21,7 @@ struct TimelineCollection: UIViewRepresentable {
     /// Changes whenever something the rows draw from changes, so the rows on screen are redrawn.
     let contentVersion: Int
 
-    let rowContent: (CachedItem, Bool) -> AnyView
+    let rowContent: (CachedItem, Bool, Int) -> AnyView
 
     func makeCoordinator() -> Coordinator {
         Coordinator(controller: controller)
@@ -53,7 +53,7 @@ struct TimelineCollection: UIViewRepresentable {
         private var collectionView: TimelineCollectionView!
         private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
 
-        private var rowContent: ((CachedItem, Bool) -> AnyView)?
+        private var rowContent: ((CachedItem, Bool, Int) -> AnyView)?
         private var environment = EnvironmentValues()
         private var contentVersion: Int?
         private var selection: Binding<String?>?
@@ -140,11 +140,14 @@ struct TimelineCollection: UIViewRepresentable {
             }
 
             let environment = environment
+            // Read when the cell is configured, which a rewrite of the item asks for — see
+            // `invalidate(itemIDs:)`.
+            let revision = controller.revision(of: itemID)
             let separatorInset = cell.directionalLayoutMargins.leading
             let makeContent = { [weak self] (isSelected: Bool) -> any UIContentConfiguration in
                 let showsSeparator = self?.showsSeparator(below: itemID) ?? false
                 return UIHostingConfiguration {
-                    rowContent(item, isSelected)
+                    rowContent(item, isSelected, revision)
                         .environment(\.self, environment)
                 }
                 // Behind the whole cell rather than inside its margins, as a list row background
@@ -377,8 +380,24 @@ struct TimelineCollection: UIViewRepresentable {
             }
         }
 
-        /// Nothing to forget: a hosting configuration observes its item and resizes its cell itself.
-        func invalidate(itemIDs: Set<String>) {}
+        /// Reconfigures the cells on screen whose items changed.
+        ///
+        /// Not left to the hosting configuration, although it observes its item: a save from a
+        /// background context changes nothing it observes. Reconfiguring fetches the item again,
+        /// which is what brings its new values into the main context, and builds the row with a
+        /// new revision. The cell then sizes itself, and the layout keeps the fold where it was.
+        func invalidate(itemIDs: Set<String>) {
+            guard let dataSource, hasShownSnapshot else { return }
+            let changed = collectionView.indexPathsForVisibleItems
+                .compactMap { dataSource.itemIdentifier(for: $0) }
+                .filter { itemIDs.contains($0) }
+            guard !changed.isEmpty else { return }
+            var rows = dataSource.snapshot()
+            rows.reconfigureItems(changed)
+            UIView.performWithoutAnimation {
+                dataSource.apply(rows, animatingDifferences: false)
+            }
+        }
 
         func blank(rows: [Int]) {
             var changed: [String] = []

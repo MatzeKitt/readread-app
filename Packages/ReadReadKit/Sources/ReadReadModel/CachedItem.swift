@@ -223,6 +223,16 @@ public final class CachedItem {
     public var isFavourited: Bool?
     public var isReblogged: Bool?
 
+    /// When the reader last liked, boosted or replied to this post from the app.
+    ///
+    /// What lets a refresh tell its own answer from a newer one. A refresh that asked the server
+    /// before the reader pressed Like can arrive after the server's answer to the Like has been
+    /// written, carrying the counts and flags from before it — so a refresh requested earlier than
+    /// this leaves them alone. See `SwiftDataIngestSink.refresh(items:requestedAt:)`.
+    ///
+    /// Nil for a post the reader never acted on, which is nearly all of them.
+    public var interactedAt: Date?
+
     /// The preview of the link a post points at, as scalar columns.
     ///
     /// Columns rather than one encoded ``LinkCard``, for the reason the engagement counts are
@@ -251,8 +261,9 @@ public final class CachedItem {
     /// payload already stored. An empty string means examined and there is no poll, which is true
     /// of nearly every post. An id means there is one.
     ///
-    /// A snapshot, like the engagement counts: the tallies are as of the last ingest, and a
-    /// re-ingest refreshes them.
+    /// A snapshot, like the engagement counts. The timeline walk never fetches a stored post again,
+    /// so the tallies are kept current by `PollRefresh`, which asks for each poll that was still
+    /// open when last fetched, and by the refreshes of the newest page and of the opened post.
     public var pollID: String?
     public var pollOptions: [StatusPoll.Option] = []
     public var pollVotesCount: Int = 0

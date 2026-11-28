@@ -156,6 +156,8 @@ struct MigrationTests {
         #expect(item.linkCard == nil)
         #expect(item.pollID == nil)
         #expect(item.poll == nil)
+        // Nil, so no refresh mistakes an existing post for one the reader just acted on.
+        #expect(item.interactedAt == nil)
         #expect(item.isFavourited == nil)
         #expect(item.isReblogged == nil)
 

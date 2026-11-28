@@ -596,6 +596,29 @@ public final class AppServices {
         await coordinator.refreshAll(trigger: .manual)
     }
 
+    // MARK: - Refreshing the opened post
+
+    /// When each post was last fetched again for the reading pane.
+    @ObservationIgnored private var openedPostRefreshes: [String: Date] = [:]
+
+    /// How long a post fetched for the reading pane counts as current.
+    ///
+    /// Going back and forth between two posts would otherwise ask for each again every time, and
+    /// every request counts against the account's rate limit, which the refresh needs too.
+    private static let openedPostRefreshInterval: TimeInterval = 60
+
+    /// Fetches the post being read again, so its counts, Like state, poll and text are current.
+    ///
+    /// Never reports a failure: the post on screen is still the post, only as of when it arrived,
+    /// which is what it showed before this existed. See `StatusRefresh`.
+    public func refreshOpenedPost(_ itemID: String, now: Date = .now) async {
+        if let last = openedPostRefreshes[itemID], now.timeIntervalSince(last) < Self.openedPostRefreshInterval {
+            return
+        }
+        openedPostRefreshes[itemID] = now
+        _ = try? await StatusRefresh(container: container).refresh(itemID: itemID)
+    }
+
     // MARK: - Writing to Mastodon
 
     /// Favourites or boosts a post, as one of the reader's accounts.
@@ -687,6 +710,8 @@ public final class AppServices {
                 isOwningAccount: item.accountID == account.id
             )
             item.replyCount += 1
+            // So a refresh requested before the reply cannot take the one back.
+            item.interactedAt = .now
             lastActionFailure = nil
             try? modelContext.save()
             return nil

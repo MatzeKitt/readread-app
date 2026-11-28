@@ -315,6 +315,7 @@ public struct MastodonIngestPlanner: Sendable {
             }
             try Task.checkCancellation()
 
+            let requestedAt = Date()
             let page = try await fetchPage(maxID)
             outcome.pagesFetched += 1
 
@@ -327,9 +328,11 @@ public struct MastodonIngestPlanner: Sendable {
             var reachedStopLine = false
             var reachedCutoff = false
             var fresh: [MastodonStatus] = []
-            for entry in page.entries {
+            var known: [MastodonStatus] = []
+            for (index, entry) in page.entries.enumerated() {
                 if let stopLine, entry.id <= stopLine {
                     reachedStopLine = true
+                    known = Self.alreadyStored(page.entries[index...], cutoff: cutoff)
                     break
                 }
                 if let cutoff, entry.createdAt < cutoff {
@@ -362,6 +365,14 @@ public struct MastodonIngestPlanner: Sendable {
             outcome.itemsWritten += items.count
             outcome.lateArrivals += lateArrivals
 
+            // The posts past the stop line are already stored, and the walk will never write them
+            // again — but they are in hand, so their counts, flags and polls are brought up to date
+            // for nothing. Only the live state: no parent lookup, no arrival judgement. Never fails
+            // the walk; the posts above have been written, and these are as current as they were.
+            if !known.isEmpty {
+                _ = try? await sink.refresh(items: known.map { map($0) }, requestedAt: requestedAt)
+            }
+
             // No `next` link means there is nothing older. An empty page means the same.
             if reachedStopLine || reachedCutoff || page.nextMaxID == nil || page.entries.isEmpty {
                 outcome.isComplete = true
@@ -382,6 +393,17 @@ public struct MastodonIngestPlanner: Sendable {
         }
 
         return outcome
+    }
+
+    /// The posts on a page from the stop line down, which an earlier run already wrote.
+    ///
+    /// Inside the history window only, like everything the walk writes: one past it may already
+    /// have been pruned, and the sink would skip it anyway.
+    private static func alreadyStored(_ entries: ArraySlice<WalkEntry>, cutoff: Date?) -> [MastodonStatus] {
+        entries.compactMap { entry in
+            if let cutoff, entry.createdAt < cutoff { return nil }
+            return entry.status
+        }
     }
 
     // MARK: - Reply parents
@@ -429,7 +451,9 @@ public struct MastodonIngestPlanner: Sendable {
     /// - Parameter replyParent: What to show above the post — the post it quotes or replies to —
     ///   or nil when nothing looked. See ``IngestedItem/replyParent``.
     /// - Parameter replySubscriptionID: The subscription the post was fetched for, when it was.
-    func map(
+    ///
+    /// Public for `StatusRefresh`, which writes a post fetched again through the same mapping.
+    public func map(
         _ status: MastodonStatus,
         replyParent: ReplyParentLookup? = nil,
         replySubscriptionID: UUID? = nil

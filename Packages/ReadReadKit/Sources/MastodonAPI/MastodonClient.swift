@@ -324,6 +324,25 @@ public actor MastodonClient {
         }
     }
 
+    /// Fetches a poll's current results.
+    ///
+    /// `GET /api/v1/polls/:id`, with the id the poll has on this instance. What keeps a stored
+    /// poll's tallies current: the timeline walk never fetches a stored post again — see
+    /// `PollRefresh`.
+    ///
+    /// - Returns: Nil when the instance answers 404 or 410: the post was deleted, or this account
+    ///   may no longer see it. Every other error is thrown.
+    public func poll(_ id: String) async throws -> MastodonPoll? {
+        do {
+            return try await get("api/v1/polls/\(id)", query: [], as: MastodonPoll.self)
+        } catch let error as HTTPError {
+            if case .status(let code, _) = error, code == 404 || code == 410 {
+                return nil
+            }
+            throw error
+        }
+    }
+
     // MARK: - Profiles
 
     /// The largest page the API allows for an account list. Twice a timeline's.

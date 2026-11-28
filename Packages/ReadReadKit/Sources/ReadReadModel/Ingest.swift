@@ -364,6 +364,14 @@ public protocol IngestSink: Sendable {
     /// Records that a run ended without finishing, leaving the stop line untouched.
     func abandonRun(accountID: UUID, streamKey: String) async throws
 
+    /// Updates rows already in the store from a fresh copy, inserting nothing and moving no cursor.
+    ///
+    /// - Parameter requestedAt: When the server was asked, so a row the reader acted on since
+    ///   keeps its counts and flags.
+    /// - Returns: How many rows were updated.
+    @discardableResult
+    func refresh(items: [IngestedItem], requestedAt: Date) async throws -> Int
+
     /// Upserts the sources discovered from a subscription list, and returns the folder each source
     /// belongs to so items can be tagged as they are ingested.
     func upsertSources(_ sources: [IngestedSource], accountID: UUID) async throws

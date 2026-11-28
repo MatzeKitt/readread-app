@@ -347,7 +347,10 @@ public struct StatusInteractions: Sendable {
     ///
     /// Does not save. The caller owns the context and knows whether anything else is pending.
     @MainActor
-    public static func apply(_ outcome: Outcome, to item: CachedItem) {
+    public static func apply(_ outcome: Outcome, to item: CachedItem, at date: Date = .now) {
+        // Stamped first, so a refresh already in flight cannot put the counts from before this
+        // back. See ``CachedItem/interactedAt``.
+        item.interactedAt = date
         item.favouriteCount = outcome.favouriteCount
         item.reblogCount = outcome.reblogCount
 

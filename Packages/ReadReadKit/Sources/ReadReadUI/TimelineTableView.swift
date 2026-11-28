@@ -33,7 +33,7 @@ struct TimelineTable: NSViewRepresentable {
     /// Changes whenever something the rows draw from changes, so the rows on screen are redrawn.
     let contentVersion: Int
 
-    let rowContent: (CachedItem, Bool) -> AnyView
+    let rowContent: (CachedItem, Bool, Int) -> AnyView
 
     func makeCoordinator() -> Coordinator {
         Coordinator(controller: controller)
@@ -76,7 +76,7 @@ struct TimelineTable: NSViewRepresentable {
         private var scrollView: TimelineScrollView!
         private var tableView: TimelineTableView!
 
-        private var rowContent: ((CachedItem, Bool) -> AnyView)?
+        private var rowContent: ((CachedItem, Bool, Int) -> AnyView)?
         private var environment = EnvironmentValues()
         private var contentVersion: Int?
         private var selection: Binding<String?>?
@@ -243,16 +243,22 @@ struct TimelineTable: NSViewRepresentable {
             return max(1, size.height.rounded(.up))
         }
 
-        /// Forgets the heights of rows whose items changed, and measures again those near the screen.
+        /// Redraws the rows on screen whose items changed, then measures again those near it.
+        ///
+        /// Redrawn explicitly because nothing else would: a save from a background context changes
+        /// nothing the hosted row observes. Rebuilding the cell's view fetches the item again, which
+        /// brings its new values into the main context, and hands the row a new revision.
         func invalidate(itemIDs: Set<String>) {
-            var touched = false
+            var rows = IndexSet()
             for id in itemIDs {
                 if let height = heights.removeValue(forKey: id) {
                     heightTotal -= height
-                    touched = true
                 }
+                if let row = controller.row(of: id) { rows.insert(row) }
             }
-            guard touched else { return }
+            guard !rows.isEmpty else { return }
+            // Only cells that exist; the rest are built from the current values when they scroll in.
+            refresh(rows: rows)
             measureRowsNearViewport()
         }
 
@@ -276,7 +282,7 @@ struct TimelineTable: NSViewRepresentable {
                 selectedRow: tableView.selectedRow >= 0 ? tableView.selectedRow : nil
             )
             return AnyView(
-                rowContent(item, isSelected)
+                rowContent(item, isSelected, controller.revision(of: item.id))
                     .environment(\.self, environment)
                     // Inset like the row's selection marker. An overlay, so it takes no height and
                     // the measured heights do not depend on which rows show one.

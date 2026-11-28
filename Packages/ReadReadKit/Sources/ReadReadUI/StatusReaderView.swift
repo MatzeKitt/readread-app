@@ -36,6 +36,10 @@ struct StatusReaderView: View {
 
     @State private var thread = StatusThreadLoader()
 
+    /// Bumped whenever a save rewrites this post, so the pane draws its new state. See
+    /// ``StoredItemRevision``.
+    @State private var storedRevision = StoredItemRevision()
+
     /// This post as its account's instance knows it, for subscribing to its replies.
     ///
     /// Worked out once per post rather than per redraw: it decodes the stored payload. Nil for a
@@ -53,7 +57,7 @@ struct StatusReaderView: View {
                     } else {
                         ancestors
 
-                        StatusCard(status: status, emphasis: .focused, row: item)
+                        StatusCard(status: status, emphasis: .focused, rowRevision: storedRevision.value, row: item)
                             .environment(\.openProfile, openProfile(as: item.accountID))
                             .id(Self.focusedAnchor)
 
@@ -138,6 +142,16 @@ struct StatusReaderView: View {
 
             guard settings.reading.loadsMastodonThreads, status.hasConversation else { return }
             thread.load(for: item, in: modelContext)
+        }
+        .task(id: item.id) {
+            storedRevision.watch(item)
+            // The stored copy is as of when the post arrived; this brings its counts, Like state,
+            // poll and text up to date. Only once the post has stayed open for a moment, so
+            // arrowing through the timeline does not send a request for every post passed —
+            // moving on cancels the wait.
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            await services.refreshOpenedPost(item.id)
         }
     }
 
@@ -227,7 +241,7 @@ struct StatusReaderView: View {
                 if reply.id == conversation.focusID {
                     // The store's copy rather than the network's, so the counts under the toolbar's
                     // Like are the ones the action writes to — see `StatusCard.row`.
-                    StatusCard(status: status, emphasis: .focused, row: item)
+                    StatusCard(status: status, emphasis: .focused, rowRevision: storedRevision.value, row: item)
                         .environment(\.openProfile, openProfile(as: item.accountID))
                         .id(Self.focusedAnchor)
                 } else {
@@ -337,6 +351,9 @@ struct StatusCard: View {
 
     let status: RenderableStatus
     var emphasis: Emphasis = .focused
+
+    /// Changes whenever a save rewrites ``row``. Not drawn; see ``StoredItemRevision``.
+    var rowRevision = 0
 
     /// The store's row for this post, when there is one — which is only ever the focused card.
     ///
@@ -783,5 +800,42 @@ struct AttachmentGrid: View {
             Rectangle().fill(.quaternary)
             Image(systemName: systemImage).foregroundStyle(.secondary)
         }
+    }
+}
+
+/// Counts the saves that rewrote the post being read.
+///
+/// A save from a background context — the opened post fetched again, the poll check, a refresh —
+/// does not reach the main context's copy of the post until it is fetched again, and even then
+/// notifies nothing observing it. Left alone, the pane would keep the figures it opened with. So
+/// this watches the saves, fetches the post again when one of them touched it, and bumps
+/// ``value``, which the focused card is handed so it is drawn again from the current values.
+@MainActor
+@Observable
+final class StoredItemRevision {
+
+    private(set) var value = 0
+
+    @ObservationIgnored private weak var item: CachedItem?
+    @ObservationIgnored private let saves = NotificationRegistration()
+
+    func watch(_ item: CachedItem) {
+        self.item = item
+        guard !saves.isRegistered else { return }
+        saves.observeSaves { [weak self] change in
+            self?.storeDidSave(change)
+        }
+    }
+
+    private func storeDidSave(_ change: StoreChange) {
+        guard let item, let context = item.modelContext, change.updated.contains(item.persistentModelID) else {
+            return
+        }
+        // The fetch is what brings the saved values into this context's copy.
+        let id = item.id
+        var descriptor = FetchDescriptor<CachedItem>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        _ = try? context.fetch(descriptor)
+        value += 1
     }
 }
