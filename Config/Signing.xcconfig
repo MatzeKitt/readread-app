@@ -12,7 +12,8 @@
 // gitignored, can override them and survive `make generate`. A setting written into the project
 // itself would outrank this file, so `project.yml` must not set any of them.
 //
-// The release workflow passes its own values on the command line, which outrank both files.
+// The release workflow passes its own values on the command line, which outrank both files. Xcode
+// Cloud writes its own `Signing.local.xcconfig`, see `ci_scripts/ci_post_clone.sh`.
 
 CODE_SIGN_STYLE = Manual
 CODE_SIGN_IDENTITY = -

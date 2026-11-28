@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- The app's privacy manifest, required by App Store Connect for any build that uses a
+     "required reason" API. It covers ReadReadKit too, which links statically into the app.
+     Sparkle (Mac only) ships its own manifest. -->
+<dict>
+	<!-- No tracking and no tracking domains. -->
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<!-- Nothing is collected by the developer: articles, posts and credentials travel only between
+	     the device and the servers the user configured (FreshRSS, Mastodon, the sync endpoint). -->
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<!-- Settings, sync state, the device identity and column widths live in UserDefaults and
+		     are read only by the app itself (CA92.1). Update this list when a new required-reason
+		     API appears, such as file timestamps, disk space or system boot time. -->
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

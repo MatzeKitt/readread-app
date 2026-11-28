@@ -75,8 +75,9 @@ knows it only by its code hash. To stop that, copy
 then signed with your development certificate, and access needs to be granted only once. The local
 file survives `make generate`.
 
-To run on a physical iOS device or to distribute, switch the target to `Automatic` signing with
-your team in Xcode.
+The same file also sets `Automatic` signing with your team for iOS devices, which is what running
+on a physical device or archiving for TestFlight needs. Don't set signing in Xcode's Signing pane
+instead: it writes target-level settings, which outrank the file and are lost on `make generate`.
 
 ### Debug fixtures
 
@@ -99,9 +100,20 @@ The app is sandboxed, so Sparkle installs through its bundled installer service.
 `SUEnableInstallerLauncherService` in `Info.plist` and the mach-lookup exceptions in
 [ReadRead-macOS.entitlements](App/Resources/ReadRead-macOS.entitlements).
 
-There are no iOS releases. The iOS app is still built and installed from Xcode.
-
 ## Releasing
+
+### iOS
+
+The iOS app goes to TestFlight through Xcode Cloud. The generated Xcode project isn't committed, so
+[ci_scripts/ci_post_clone.sh](ci_scripts/ci_post_clone.sh) runs right after Xcode Cloud clones the
+repo. It installs XcodeGen and generates the project, resolves the Swift packages (Xcode Cloud's own
+build won't), and writes a `Config/Signing.local.xcconfig` with Automatic signing for iOS. Xcode
+Cloud manages the certificates and profiles.
+
+To archive and upload by hand instead, use Product → Archive with "Any iOS Device" and then
+Distribute App → TestFlight & App Store.
+
+### Mac
 
 Pushing a version tag builds, signs, and publishes a release of the Mac app:
 
