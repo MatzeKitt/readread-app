@@ -22,6 +22,10 @@ struct SidebarView: View {
     @Environment(AppServices.self) private var services: AppServices?
     @Environment(StatusComposer.self) private var composer: StatusComposer?
 
+    /// Whether ⌘ is being held, for the key caps beside the smart lists. This view hands it to the
+    /// rows and never reads it itself. See ``CommandKeyHints``.
+    @State private var commandKeyHints = CommandKeyHints()
+
     private var sections: [SidebarSection] {
         SidebarTree.build(accounts: accounts, sources: sources, replySubscriptions: replySubscriptions)
     }
@@ -43,6 +47,7 @@ struct SidebarView: View {
         // `.sidebar` and no explicit background is what earns the Liquid Glass treatment: setting
         // a custom list background would opt the whole column out of it.
         .listStyle(.sidebar)
+        .tracksCommandKey(commandKeyHints)
         .navigationTitle("ReadRead")
         .onChange(of: sections) { _, updated in
             // Track every scope the sidebar can display, so each row has a count ready rather
@@ -85,18 +90,18 @@ struct SidebarView: View {
     private func rows(_ rows: [SidebarRow]) -> some View {
         ForEach(rows) { row in
             if row.children.isEmpty {
-                SidebarRowView(row: row, counts: counts)
+                SidebarRowView(row: row, counts: counts, commandKeyHints: commandKeyHints)
                     .tag(row.scope)
                     .contextMenu { menu(for: row) }
             } else {
                 DisclosureGroup {
                     ForEach(row.children) { child in
-                        SidebarRowView(row: child, counts: counts)
+                        SidebarRowView(row: child, counts: counts, commandKeyHints: commandKeyHints)
                             .tag(child.scope)
                             .contextMenu { menu(for: child) }
                     }
                 } label: {
-                    SidebarRowView(row: row, counts: counts)
+                    SidebarRowView(row: row, counts: counts, commandKeyHints: commandKeyHints)
                         .tag(row.scope)
                         .contextMenu { menu(for: row) }
                 }
@@ -219,10 +224,17 @@ struct SidebarRowView: View {
 
     let row: SidebarRow
     let counts: ThresholdCounts
+    let commandKeyHints: CommandKeyHints
 
     @Environment(SettingsModel.self) private var settings
 
     private var count: Int { counts.newerCount(for: row.scope) }
+
+    /// The key cap's digit, while ⌘ is held and this row has a key. Only the four smart lists do.
+    private var shownShortcutDigit: Int? {
+        guard commandKeyHints.isShowing else { return nil }
+        return SidebarTree.shortcutDigit(for: row.scope)
+    }
 
     /// Whether this row shows a number at all.
     ///
@@ -245,6 +257,15 @@ struct SidebarRowView: View {
                 SourceIcon(urlString: row.iconURLString, fallbackSystemImage: row.systemImage)
             }
 
+            // Right beside the title, where it names the row it opens. The count stays at the
+            // trailing edge. VoiceOver does not read it: the row's label below is stated outright,
+            // and the key is in the Go menu, which VoiceOver does read.
+            if let digit = shownShortcutDigit {
+                KeyCap(text: String(digit))
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+            }
+
             // Keeps the count pinned to the trailing edge while the title truncates, rather than
             // letting a long feed name push the count off the row.
             Spacer(minLength: 4)
@@ -253,6 +274,9 @@ struct SidebarRowView: View {
                 countBadge
             }
         }
+        // A fade, not movement, so it stays with Reduce Motion on. Short enough that the key caps
+        // still read as appearing the moment ⌘ goes down.
+        .animation(.easeOut(duration: 0.12), value: shownShortcutDigit)
         // Stated explicitly because it is otherwise unreliable: an accessibility dump of the
         // running app showed some rows exposing their title, some exposing only the badge number,
         // and some exposing nothing at all — a `Label` whose icon is an `AsyncImage`, wrapped in a

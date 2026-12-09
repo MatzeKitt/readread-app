@@ -74,6 +74,11 @@ struct ReadReadApp: App {
                 .environment(services)
         }
         .modelContainer(container)
+        // On both platforms: on iPad the keys are shown when ⌘ is held, and they also work from a
+        // hardware keyboard on iPhone.
+        .commands {
+            ScopeCommands()
+        }
         #if os(macOS)
         // Three columns need room; the default content size is far too narrow for a sidebar,
         // a timeline with excerpts, and a readable measure of article text side by side.

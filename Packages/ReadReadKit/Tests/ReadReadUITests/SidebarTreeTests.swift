@@ -36,3 +36,62 @@ struct SidebarFilteredRowTests {
         #expect(Set(ids).count == ids.count)
     }
 }
+
+/// The order ⌘1 to ⌘4 follow. `ScopeCommands` numbers ``SidebarTree/smartLists`` as it finds them,
+/// so these tests pin down which list each key opens.
+@Suite("Go menu shortcuts")
+struct ScopeShortcutOrderTests {
+
+    /// The issue's own order (REA-42): All Items, Read Later, Older Items, Filtered Items. Any
+    /// change to it moves a key someone has learned.
+    @Test("⌘1 to ⌘4 open the smart lists in their fixed order")
+    func fixedOrder() {
+        #expect(SidebarTree.smartLists.map(\.scope) == [.all, .readLater, .lateArrivals, .filtered])
+    }
+
+    /// The menu and the sidebar read the same list, so the key for a row is its position on screen.
+    @Test("The sidebar shows the same lists in the same order")
+    func matchesTheSidebar() {
+        let sidebar = SidebarTree.build(accounts: [], sources: []).first?.rows ?? []
+
+        #expect(sidebar.map(\.scope) == SidebarTree.smartLists.map(\.scope))
+    }
+
+    /// The digit the sidebar's key caps show, which has to be the one the menu binds.
+    @Test("Each smart list has its digit, and nothing else has one")
+    func digits() {
+        #expect(SidebarTree.shortcutDigit(for: .all) == 1)
+        #expect(SidebarTree.shortcutDigit(for: .readLater) == 2)
+        #expect(SidebarTree.shortcutDigit(for: .lateArrivals) == 3)
+        #expect(SidebarTree.shortcutDigit(for: .filtered) == 4)
+        #expect(SidebarTree.shortcutDigit(for: .folder("News")) == nil)
+        #expect(SidebarTree.shortcutDigit(for: .source("feed/1")) == nil)
+    }
+}
+
+/// When the sidebar's key caps appear and go.
+@Suite("Key caps while ⌘ is held")
+@MainActor
+struct CommandKeyHintsTests {
+
+    @Test("Pressing ⌘ shows them at once")
+    func showsImmediately() {
+        let hints = CommandKeyHints()
+
+        hints.modifiersChanged(commandAlone: true)
+        #expect(hints.isShowing)
+    }
+
+    @Test("Adding another modifier, or leaving the window, hides them at once")
+    func hidesImmediately() {
+        let hints = CommandKeyHints()
+
+        hints.modifiersChanged(commandAlone: true)
+        hints.modifiersChanged(commandAlone: false)
+        #expect(!hints.isShowing)
+
+        hints.modifiersChanged(commandAlone: true)
+        hints.reset()
+        #expect(!hints.isShowing)
+    }
+}
