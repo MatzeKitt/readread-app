@@ -144,51 +144,33 @@ struct MediaViewer: View {
         .onChange(of: currentID) { _, _ in isZoomed = false }
     }
 
-    @ViewBuilder
+    /// The counter and the close button.
+    ///
+    /// The alt text used to live here too, floating over the bottom of the picture — where it hid
+    /// part of what it describes, and was hard to read against a bright photo. It is now part of
+    /// each page instead; see ``MediaPage``.
     private var chrome: some View {
-        VStack {
-            HStack(alignment: .top) {
-                if attachments.count > 1 {
-                    Text("\(index + 1) of \(attachments.count)")
-                        .font(.callout.monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.85))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(.black.opacity(0.4), in: .capsule)
-                }
-
-                Spacer(minLength: 8)
-
-                Button("Close", systemImage: "xmark") { dismiss() }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.white)
-                    .padding(8)
-                    .background(.black.opacity(0.4), in: .circle)
-                    .keyboardShortcut(.cancelAction)
+        HStack(alignment: .top) {
+            if attachments.count > 1 {
+                Text("\(index + 1) of \(attachments.count)")
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(.black.opacity(0.4), in: .capsule)
             }
 
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
 
-            // The author's alt text, which is a description of the picture and so belongs with it
-            // rather than only in the accessibility tree.
-            if let description = attachments[safe: index]?.describedAs, !description.isEmpty {
-                ScrollView {
-                    Text(description)
-                        .font(.callout)
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxHeight: 120)
-                .padding(12)
-                .background(.black.opacity(0.55), in: .rect(cornerRadius: 12))
-                // Hidden from VoiceOver, and only from VoiceOver. This caption exists so a
-                // *sighted* reader gets the description too; the same string is the picture's own
-                // accessibility label, where it belongs. Exposed here as well it would simply be
-                // read out twice, once as the image and once as the text under it.
-                .accessibilityHidden(true)
-            }
+            Button("Close", systemImage: "xmark") { dismiss() }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .foregroundStyle(.white)
+                .padding(8)
+                .background(.black.opacity(0.4), in: .circle)
+                .keyboardShortcut(.cancelAction)
         }
+        .frame(maxHeight: .infinity, alignment: .top)
         .padding(16)
         // Chrome must never eat a drag meant for the image underneath it.
         .allowsHitTesting(true)
@@ -205,7 +187,7 @@ struct MediaViewer: View {
     }
 }
 
-/// One attachment, filling the viewer.
+/// One attachment, filling the viewer, with its alt text underneath.
 private struct MediaPage: View {
 
     let attachment: Attachment
@@ -214,6 +196,52 @@ private struct MediaPage: View {
     let loader: MediaImageLoader
 
     var body: some View {
+        VStack(spacing: 0) {
+            media
+                // Takes whatever the caption leaves, so the media shrinks to fit above it rather
+                // than running underneath.
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            caption
+        }
+    }
+
+    /// The author's alt text, below the media rather than over it.
+    ///
+    /// Part of the page, not the viewer's chrome, so it pages along with the picture it describes
+    /// instead of being swapped out once the scroll view settles — and so each page's media is
+    /// sized to the room its own caption leaves, without one page's long description shrinking
+    /// another page's picture.
+    ///
+    /// Stays visible while zoomed: it no longer covers anything, and the zoomed picture is
+    /// clipped to its own frame above it.
+    @ViewBuilder
+    private var caption: some View {
+        if let description = attachment.describedAs, !description.isEmpty {
+            ScrollView {
+                Text(description)
+                    .font(.callout)
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            // Fits a short description exactly and scrolls a long one, so the picture never
+            // gives up more than this.
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: 120)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            // Hidden from VoiceOver for images only. There the same string is the picture's own
+            // accessibility label, and exposed here as well it would be read out twice. A video's
+            // player carries no such label, so for anything else this is the only place the
+            // description reaches VoiceOver at all.
+            .accessibilityHidden(attachment.kind == .image)
+        }
+    }
+
+    @ViewBuilder
+    private var media: some View {
         switch attachment.kind {
         case .image:
             ZoomableImage(
@@ -526,13 +554,6 @@ private struct UnplayableMedia: View {
                 .buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-private extension Array {
-    /// Bounds-checked subscript, for chrome that reads the current page while it is mid-scroll.
-    subscript(safe index: Int) -> Element? {
-        indices.contains(index) ? self[index] : nil
     }
 }
 
