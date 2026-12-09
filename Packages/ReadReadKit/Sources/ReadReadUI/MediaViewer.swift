@@ -73,6 +73,14 @@ struct MediaViewer: View {
     /// Created with the viewer and released with it. See ``MediaImageLoader``.
     @State private var loader = MediaImageLoader()
 
+    /// How far the pager reaches past the safe area, which the captions have to stay clear of.
+    ///
+    /// The pager's scroll view runs edge to edge on iOS, and its pages are not given the safe area
+    /// it runs into. A caption with only its own padding then sat under the home indicator, cut
+    /// off by the rounded corners of the screen. Measured on the scroll view itself, so it is zero
+    /// wherever the pager does stay inside the safe area, as on the Mac.
+    @State private var pagerInsets = EdgeInsets()
+
     private var index: Int { currentID ?? initialIndex }
 
     var body: some View {
@@ -125,7 +133,8 @@ struct MediaViewer: View {
                         // post would start at once, four soundtracks over each other.
                         isCurrent: offset == index,
                         isZoomed: $isZoomed,
-                        loader: loader
+                        loader: loader,
+                        safeArea: pagerInsets
                     )
                     .containerRelativeFrame(.horizontal)
                     .id(offset)
@@ -137,6 +146,7 @@ struct MediaViewer: View {
         .scrollPosition(id: $currentID)
         .scrollDisabled(isZoomed || attachments.count == 1)
         .scrollIndicators(.hidden)
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { pagerInsets = $0 }
         // Held here rather than in each page's `onDisappear`, which is where it was: with a lazy
         // stack the page that disappears is usually *not* the page you are looking at, so leaving
         // one behind while zoomed into another would clear the flag under it and quietly hand the
@@ -195,6 +205,10 @@ private struct MediaPage: View {
     @Binding var isZoomed: Bool
     let loader: MediaImageLoader
 
+    /// The part of the page under the home indicator, the rounded corners and, in landscape, the
+    /// sensor housing. See `MediaViewer.pagerInsets`.
+    let safeArea: EdgeInsets
+
     var body: some View {
         VStack(spacing: 0) {
             media
@@ -230,8 +244,14 @@ private struct MediaPage: View {
             .scrollBounceBehavior(.basedOnSize)
             .frame(maxHeight: 120)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            // The caption's own margins, on top of the safe area. The media above it is left to
+            // fill the page: a picture can run to the screen's edge, but text there gets cut off.
+            // More room below and at the sides than above, so the text sits well clear of the
+            // bottom edge and the rounded corners instead of crowding them.
+            .padding(.top, 12)
+            .padding(.bottom, 36 + safeArea.bottom)
+            .padding(.leading, 24 + safeArea.leading)
+            .padding(.trailing, 24 + safeArea.trailing)
             // Hidden from VoiceOver for images only. There the same string is the picture's own
             // accessibility label, and exposed here as well it would be read out twice. A video's
             // player carries no such label, so for anything else this is the only place the
