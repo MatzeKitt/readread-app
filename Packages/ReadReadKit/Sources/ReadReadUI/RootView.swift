@@ -211,6 +211,8 @@ public struct RootView: View {
         .environment(relativeClock)
         .environment(composer)
         .environment(profiles)
+        // For ⌘1 to ⌘4 in the Go menu. See `ScopeCommands`.
+        .focusedSceneValue(\.selectedScope, $selectedScope)
         // Started here because the clock lives here. It runs for as long as the shell does, which
         // on the Mac is the whole session.
         .task { await relativeClock.run() }

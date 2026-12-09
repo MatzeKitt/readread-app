@@ -91,24 +91,7 @@ public enum SidebarTree {
         replySubscriptions: [ReplySubscription] = []
     ) -> [SidebarSection] {
         var sections: [SidebarSection] = [
-            SidebarSection(title: nil, rows: [
-                SidebarRow(kind: .allItems, title: String(localized: "All Items"), systemImage: "tray.full"),
-                SidebarRow(kind: .readLater, title: String(localized: "Read Later"), systemImage: "bookmark"),
-                // Always present, like the other smart lists. A row that appeared only when
-                // something was waiting would be missing exactly when a user went looking for the
-                // thing they had just been told about.
-                SidebarRow(kind: .lateArrivals, title: String(localized: "Older Items"), systemImage: "clock.arrow.circlepath"),
-                // Here rather than behind the filter settings, which is where it used to be. The
-                // question it answers — "where did that item go?" — is asked while looking at the
-                // timeline, and a list you can only reach by first suspecting your own filter
-                // rules is no use to someone who does not yet suspect them.
-                //
-                // Always present, like the other smart lists, and for the same reason: a row that
-                // appeared only when something was hidden would be missing exactly when someone
-                // went looking for what had gone. It carries no count unless asked to — see
-                // `ReadingSettings.showsFilteredItemsBadge`.
-                SidebarRow(kind: .filtered, title: String(localized: "Filtered Items"), systemImage: "eye.slash"),
-            ]),
+            SidebarSection(title: nil, rows: smartLists),
         ]
 
         let enabledAccounts = accounts.filter(\.isEnabled).sorted { $0.createdAt < $1.createdAt }
@@ -133,6 +116,44 @@ public enum SidebarTree {
         }
 
         return sections
+    }
+
+    /// The fixed lists at the top of the sidebar, in their sidebar order.
+    ///
+    /// Shared with ``ScopeCommands``, which binds ⌘1 to ⌘4 to these rows in this order. Keeping
+    /// one list means the menu cannot drift from the sidebar. A row moved here also moves its key,
+    /// and the menu always shows the row's own title and symbol.
+    public static var smartLists: [SidebarRow] {
+        [
+            SidebarRow(kind: .allItems, title: String(localized: "All Items"), systemImage: "tray.full"),
+            SidebarRow(kind: .readLater, title: String(localized: "Read Later"), systemImage: "bookmark"),
+            // Always present, like the other smart lists. A row that appeared only when
+            // something was waiting would be missing exactly when a user went looking for the
+            // thing they had just been told about.
+            SidebarRow(kind: .lateArrivals, title: String(localized: "Older Items"), systemImage: "clock.arrow.circlepath"),
+            // Here rather than behind the filter settings, which is where it used to be. The
+            // question it answers — "where did that item go?" — is asked while looking at the
+            // timeline, and a list you can only reach by first suspecting your own filter
+            // rules is no use to someone who does not yet suspect them.
+            //
+            // Always present, like the other smart lists, and for the same reason: a row that
+            // appeared only when something was hidden would be missing exactly when someone
+            // went looking for what had gone. It carries no count unless asked to — see
+            // `ReadingSettings.showsFilteredItemsBadge`.
+            SidebarRow(kind: .filtered, title: String(localized: "Filtered Items"), systemImage: "eye.slash"),
+        ]
+    }
+
+    /// The digit that opens a scope with ⌘, or `nil` for a scope that has no key.
+    ///
+    /// One more than the row's place in ``smartLists``, which is how ``ScopeCommands`` assigns
+    /// the keys. The key caps shown while ⌘ is held read from here, so they always show the key
+    /// the menu actually binds.
+    public static func shortcutDigit(for scope: ScopeID) -> Int? {
+        guard let index = smartLists.firstIndex(where: { $0.scope == scope }), index < 9 else {
+            return nil
+        }
+        return index + 1
     }
 
     /// Groups feeds under their FreshRSS category, with uncategorised feeds promoted to the top

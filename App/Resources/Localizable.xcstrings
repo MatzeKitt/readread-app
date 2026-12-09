@@ -1526,6 +1526,17 @@
         }
       }
     },
+    "Go": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gehe zu"
+          }
+        }
+      }
+    },
     "Hidden by “%@”": {
       "extractionState": "manual",
       "localizations": {
