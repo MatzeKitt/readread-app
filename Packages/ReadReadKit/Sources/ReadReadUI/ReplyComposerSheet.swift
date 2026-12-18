@@ -23,6 +23,8 @@ struct ReplyComposerSheet: View {
 
     @State private var actingAccountID: UUID?
     @State private var text = ""
+    /// Where the cursor is in `text`, so Shift-Return can break the line there and not at the end.
+    @State private var selection: TextSelection?
     @State private var spoilerText = ""
     @State private var showsContentWarning = false
     @State private var visibility: MastodonVisibility = .private
@@ -56,11 +58,41 @@ struct ReplyComposerSheet: View {
                         TextField("Content warning", text: $spoilerText)
                     }
 
-                    // `axis: .vertical` rather than a `TextEditor`: inside a `Form` a `TextEditor`
-                    // brings its own scroll view and its own inset, which reads as a box dropped
-                    // into the sheet. A vertical field grows with the text and is still a field.
-                    TextField("Write a reply…", text: $text, axis: .vertical)
+                    // A grouped form on the Mac lays a field out as a settings row: its label on
+                    // the left, its text pushed to the trailing edge. That suits a short value, not
+                    // a paragraph, so the label sits above and the text starts where it is read
+                    // from.
+                    VStack(alignment: .leading, spacing: 6) {
+                        // Only for the eye: the field carries the same label for VoiceOver, which
+                        // would otherwise read it twice. Its own key, because German names the
+                        // thing being written ("Antwort") where the button and the title name the
+                        // act ("Antworten").
+                        Text(Self.fieldLabel)
+                            .accessibilityHidden(true)
+
+                        // `axis: .vertical` rather than a `TextEditor`: inside a `Form` a
+                        // `TextEditor` brings its own scroll view and its own inset, which reads as
+                        // a box dropped into the sheet. A vertical field grows with the text and
+                        // is still a field.
+                        TextField(
+                            Self.fieldLabel,
+                            text: $text,
+                            selection: $selection,
+                            prompt: Text("Write a reply…"),
+                            axis: .vertical
+                        )
                         .lineLimit(6...16)
+                        .labelsHidden()
+                        .multilineTextAlignment(.leading)
+                        // Shift-Return is where a new line is expected, from every other chat and
+                        // compose box. The field itself only knows Option-Return for that, and a
+                        // plain Return still ends editing as before.
+                        .onKeyPress(.return, phases: .down) { press in
+                            guard press.modifiers == .shift else { return .ignored }
+                            insertNewline()
+                            return .handled
+                        }
+                    }
                 } footer: {
                     footer
                 }
@@ -221,6 +253,23 @@ struct ReplyComposerSheet: View {
         text = prefix(excluding: actingAccount)
     }
 
+    /// Breaks the line at the cursor, replacing whatever is selected, as typing would.
+    ///
+    /// Without a usable selection — none reported yet, several ranges, or indices that no longer
+    /// belong to the text — the line break goes at the end, which is where the cursor almost always
+    /// is while a reply is being written.
+    private func insertNewline() {
+        var range = text.endIndex..<text.endIndex
+        if case .selection(let selected) = selection?.indices,
+           selected.lowerBound >= text.startIndex, selected.upperBound <= text.endIndex {
+            range = selected
+        }
+        let offset = text.distance(from: text.startIndex, to: range.lowerBound)
+        text.replaceSubrange(range, with: "\n")
+        let cursor = text.index(text.startIndex, offsetBy: offset + 1)
+        selection = TextSelection(insertionPoint: cursor)
+    }
+
     /// `user@host`, as Mastodon writes it in `acct` for a remote account.
     ///
     /// Built from the record because that is all this app stores about its own accounts: the
@@ -233,6 +282,8 @@ struct ReplyComposerSheet: View {
         // shapes is why this is compared case-insensitively rather than parsed.
         return host.isEmpty ? username : "\(username)@\(host)"
     }
+
+    private static let fieldLabel = LocalizedStringResource("Reply (field label)", defaultValue: "Reply")
 
     private static func name(of visibility: MastodonVisibility) -> LocalizedStringKey {
         switch visibility {
