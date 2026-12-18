@@ -785,6 +785,12 @@ struct AttachmentGrid: View {
                         .shadow(radius: 4)
                 }
             }
+            .overlay(alignment: .bottomTrailing) {
+                if AltTextBadge.applies(to: attachment) {
+                    AltTextBadge()
+                        .padding(8)
+                }
+            }
             .clipped()
             .clipShape(.rect(cornerRadius: 12))
             .contentShape(.rect(cornerRadius: 12))

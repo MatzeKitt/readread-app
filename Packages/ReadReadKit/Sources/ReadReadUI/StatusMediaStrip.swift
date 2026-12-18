@@ -186,17 +186,20 @@ struct StatusMediaStrip: View {
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    // On the last tile rather than beside the block, now that the tiles use the
-                    // whole width and there is no "beside" left.
-                    if offset == Self.maximumShown - 1, visual.count > Self.maximumShown {
-                        Text("+\(visual.count - Self.maximumShown)")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(.black.opacity(0.55), in: .capsule)
-                            .padding(6)
+                    // One stack for both marks, since they share the corner: the "ALT" mark and,
+                    // on the last tile, the count of what did not fit.
+                    HStack(spacing: 4) {
+                        if AltTextBadge.applies(to: attachment) {
+                            AltTextBadge()
+                        }
+                        // On the last tile rather than beside the block, now that the tiles use
+                        // the whole width and there is no "beside" left.
+                        if offset == Self.maximumShown - 1, visual.count > Self.maximumShown {
+                            Text("+\(visual.count - Self.maximumShown)")
+                                .mediaBadge()
+                        }
                     }
+                    .padding(6)
                 }
                 .clipped()
                 .clipShape(.rect(cornerRadius: 8))
