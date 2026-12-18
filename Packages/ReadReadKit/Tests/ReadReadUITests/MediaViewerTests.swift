@@ -1,6 +1,7 @@
 import Foundation
 import MastodonAPI
 import ReadReadModel
+import SwiftUI
 import Testing
 
 @testable import ReadReadUI
@@ -294,5 +295,80 @@ struct MediaAspectTests {
     @Test("Audio imposes no shape")
     func audio() {
         #expect(MediaAspect.ratio(for: attachment(width: nil, height: nil, kind: .audio)) == nil)
+    }
+}
+
+/// Whether a swipe in the viewer pages, closes it or puts it back. None of it shows in a still
+/// frame, and a wrong answer is a viewer that closes on the way to the next picture.
+@Suite("Swipe down to close the media viewer")
+struct SwipeToDismissTests {
+
+    @Test("A drag that sets off downwards is a pull to close")
+    func downwardsDismisses() {
+        #expect(SwipeToDismiss.intent(for: CGSize(width: 2, height: 20)) == .dismiss)
+    }
+
+    @Test("A sideways swipe that dips a little still pages")
+    func sidewaysPages() {
+        #expect(SwipeToDismiss.intent(for: CGSize(width: 20, height: 10)) == .other)
+        #expect(SwipeToDismiss.intent(for: CGSize(width: -20, height: 12)) == .other)
+    }
+
+    @Test("A drag upwards is left alone")
+    func upwardsIsIgnored() {
+        #expect(SwipeToDismiss.intent(for: CGSize(width: 0, height: -20)) == .other)
+    }
+
+    @Test("Letting go far enough down closes, short of it springs back")
+    func threshold() {
+        #expect(SwipeToDismiss.shouldDismiss(predictedEnd: 200, height: 900))
+        #expect(!SwipeToDismiss.shouldDismiss(predictedEnd: 80, height: 900))
+    }
+
+    /// Pulled well down, then pushed back up before letting go: the drag predicts a rest near the
+    /// top, and the reader has changed their mind.
+    @Test("A pull carried back up stays open")
+    func pushedBackUpStaysOpen() {
+        #expect(!SwipeToDismiss.shouldDismiss(predictedEnd: -40, height: 900))
+    }
+
+    @Test("A viewer not yet measured cannot be closed by a twitch")
+    func unmeasuredHasAFloor() {
+        #expect(!SwipeToDismiss.shouldDismiss(predictedEnd: 50, height: 0))
+    }
+
+    @Test("The surround fades and the picture shrinks as it is pulled")
+    func fadesAndShrinks() {
+        #expect(SwipeToDismiss.backdropOpacity(drag: 0, height: 800) == 1)
+        #expect(SwipeToDismiss.backdropOpacity(drag: 200, height: 800) == 0.5)
+        #expect(SwipeToDismiss.backdropOpacity(drag: 800, height: 800) == 0)
+        #expect(SwipeToDismiss.scale(drag: 0, height: 800) == 1)
+        #expect(SwipeToDismiss.scale(drag: 400, height: 800) == 0.75)
+    }
+
+    /// The picture follows the finger back above where it started, and must not grow or darken
+    /// past its resting state when it does.
+    @Test("Above the starting point nothing fades or grows")
+    func aboveStartIsAtRest() {
+        #expect(SwipeToDismiss.backdropOpacity(drag: -100, height: 800) == 1)
+        #expect(SwipeToDismiss.scale(drag: -100, height: 800) == 1)
+    }
+
+    @Test("The picture shrinks around the spot that was grabbed")
+    func anchorsAtTheTouch() {
+        let anchor = SwipeToDismiss.anchor(for: CGPoint(x: 100, y: 600), in: CGSize(width: 400, height: 800))
+        #expect(anchor == UnitPoint(x: 0.25, y: 0.75))
+        #expect(SwipeToDismiss.anchor(for: CGPoint(x: -5, y: 900), in: CGSize(width: 400, height: 800))
+            == UnitPoint(x: 0, y: 1))
+        #expect(SwipeToDismiss.anchor(for: .zero, in: .zero) == .center)
+    }
+
+    @Test("A short throw is carried on off the bottom of the screen, along its own line")
+    func exitLeavesTheScreen() {
+        let exit = SwipeToDismiss.exitOffset(thrownTowards: CGSize(width: 50, height: 200), height: 800)
+        #expect(exit == CGSize(width: 200, height: 800))
+
+        let long = CGSize(width: 10, height: 1200)
+        #expect(SwipeToDismiss.exitOffset(thrownTowards: long, height: 800) == long)
     }
 }

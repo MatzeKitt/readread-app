@@ -81,25 +81,78 @@ struct MediaViewer: View {
     /// wherever the pager does stay inside the safe area, as on the Mac.
     @State private var pagerInsets = EdgeInsets()
 
+    /// How far the picture has been dragged by a swipe to close the viewer, in both directions.
+    ///
+    /// The whole translation rather than only its downward part: once a swipe has been taken as a
+    /// pull to close, the picture stays under the finger wherever it goes, sideways and back up
+    /// included, instead of sliding along a rail. Only how far *down* it is decides anything.
+    ///
+    /// Always zero on the Mac, where there is no swipe and the sheet has its own way out.
+    @State private var dismissDrag: CGSize = .zero
+
+    /// Where the finger first touched, as a fraction of the viewer, which the shrinking picture is
+    /// scaled around.
+    ///
+    /// Scaled around its centre, the picture would slide out from under a finger that took hold of
+    /// it anywhere else; around the touch, the spot that was grabbed stays exactly under it.
+    @State private var dragAnchor = UnitPoint.center
+
+    /// What the drag in progress turned out to be, decided once at its start.
+    @State private var dragIntent = SwipeToDismiss.Intent.undecided
+
+    /// Mirrors whether a drag is under way, and resets itself however the drag ends.
+    ///
+    /// A drag the system takes away — a call arriving, Control Center pulled down — ends without
+    /// `onEnded` ever running, which would leave the viewer hanging halfway down the screen. This
+    /// falls back to false regardless, and its change puts the viewer back.
+    @GestureState private var isDragging = false
+
+    /// The viewer's own size: a pull is measured against its height, and the anchor against both.
+    @State private var viewerSize: CGSize = .zero
+
     private var index: Int { currentID ?? initialIndex }
+
+    /// The counter and close button are hidden while they would only be in the way: over a zoomed
+    /// picture, and on a viewer that is being pulled away.
+    private var isChromeHidden: Bool { isZoomed || dismissDrag != .zero }
 
     var body: some View {
         ZStack {
             // Deliberately not a material: media is looked *at*, and the surround should not
             // colour it. Black is what every viewer that respects photographs uses.
+            //
+            // Fades as the viewer is pulled down, so what is underneath shows through and it is
+            // plain that letting go here goes back to it.
             Color.black
+                .opacity(SwipeToDismiss.backdropOpacity(
+                    drag: dismissDrag.height,
+                    height: viewerSize.height
+                ))
                 .ignoresSafeArea()
 
+            // Scaled around the touch first, then moved by the drag: the grabbed spot stays put
+            // while the picture shrinks around it, and the offset then carries it with the finger.
             pages
+                .scaleEffect(
+                    SwipeToDismiss.scale(drag: dismissDrag.height, height: viewerSize.height),
+                    anchor: dragAnchor
+                )
+                .offset(dismissDrag)
 
             chrome
         }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { viewerSize = $0 }
         // Deliberately no frame of its own. On the Mac a sheet takes the size of its content, so
         // an ideal size named here *is* the sheet's size — a fixed 900 by 700 regardless of the
         // window it belongs to, which on a large display is a small window inside a big one. The
         // presentation measures the window and passes the size in instead.
         #if !os(macOS)
         .statusBarHidden()
+        // The cover's own background would stay opaque behind the fading black above, and the
+        // timeline would never show through. At rest the black covers everything anyway.
+        .presentationBackground(.clear)
+        // VoiceOver's scrub gesture, which is how anyone not seeing the swipe closes a view.
+        .accessibilityAction(.escape) { dismiss() }
         #endif
         // Left and right page on the Mac, where there is a keyboard and no swipe. Escape is
         // handled by the close button's cancel-action shortcut.
@@ -144,8 +197,24 @@ struct MediaViewer: View {
         }
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $currentID)
-        .scrollDisabled(isZoomed || attachments.count == 1)
+        // Also held still while the viewer is being pulled down, so a drag that wanders sideways
+        // on its way down does not page to the neighbouring picture at the same time.
+        .scrollDisabled(isZoomed || attachments.count == 1 || dragIntent == .dismiss)
         .scrollIndicators(.hidden)
+        #if os(iOS)
+        // Simultaneous, because the pager's own pan has to keep working for sideways swipes; which
+        // of the two a drag is for is decided by its direction. Withheld while zoomed, where a
+        // drag belongs to the picture's own pan.
+        .simultaneousGesture(swipeToDismiss, including: isZoomed ? .subviews : .all)
+        .onChange(of: isDragging) { _, dragging in
+            guard !dragging else { return }
+            // A turn later, so a drag that ended normally has been through `onEnded` first and
+            // cleared its intent; only one the system took away is still marked as a pull here.
+            Task { @MainActor in
+                if dragIntent == .dismiss { cancelDismissDrag() }
+            }
+        }
+        #endif
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { pagerInsets = $0 }
         // Held here rather than in each page's `onDisappear`, which is where it was: with a lazy
         // stack the page that disappears is usually *not* the page you are looking at, so leaving
@@ -184,9 +253,73 @@ struct MediaViewer: View {
         .padding(16)
         // Chrome must never eat a drag meant for the image underneath it.
         .allowsHitTesting(true)
-        .opacity(isZoomed ? 0 : 1)
-        .motionSafeAnimation(.easeInOut(duration: 0.15), value: isZoomed)
+        .opacity(isChromeHidden ? 0 : 1)
+        .motionSafeAnimation(.easeInOut(duration: 0.15), value: isChromeHidden)
     }
+
+    #if os(iOS)
+    /// Pulling the viewer down closes it, as it does in Photos and every other viewer on the phone.
+    ///
+    /// The close button sits in the top corner, the one place on a large phone that a thumb holding
+    /// it cannot reach.
+    private var swipeToDismiss: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .updating($isDragging) { _, dragging, _ in dragging = true }
+            .onChanged { value in
+                guard !isZoomed else { return }
+                if dragIntent == .undecided {
+                    dragIntent = SwipeToDismiss.intent(for: value.translation)
+                    if dragIntent == .dismiss {
+                        dragAnchor = SwipeToDismiss.anchor(for: value.startLocation, in: viewerSize)
+                    }
+                }
+                guard dragIntent == .dismiss else { return }
+                dismissDrag = value.translation
+            }
+            .onEnded { value in
+                defer { dragIntent = .undecided }
+                guard dragIntent == .dismiss else { return }
+                if SwipeToDismiss.shouldDismiss(
+                    predictedEnd: value.predictedEndTranslation.height,
+                    height: viewerSize.height
+                ) {
+                    close(thrownTowards: value.predictedEndTranslation)
+                } else {
+                    cancelDismissDrag()
+                }
+            }
+    }
+
+    /// Lets go of a pull that is not closing the viewer, putting it back where it was.
+    private func cancelDismissDrag() {
+        dragIntent = .undecided
+        guard dismissDrag != .zero else { return }
+        withAnimation(.motionSafe(.spring(duration: 0.3), reduceMotion: reduceMotion)) {
+            dismissDrag = .zero
+        }
+    }
+
+    /// Carries the picture on off the screen in the direction it was thrown, then closes.
+    ///
+    /// The cover's own dismissal is switched off for that last step: it would slide the viewer
+    /// down from the top of the screen again, as though the pull had never happened.
+    private func close(thrownTowards predictedEnd: CGSize) {
+        guard !reduceMotion else {
+            dismiss()
+            return
+        }
+        withAnimation(.easeOut(duration: 0.2)) {
+            dismissDrag = SwipeToDismiss.exitOffset(
+                thrownTowards: predictedEnd,
+                height: viewerSize.height
+            )
+        } completion: {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { dismiss() }
+        }
+    }
+    #endif
 
     private func step(_ delta: Int) -> KeyPress.Result {
         guard attachments.count > 1, !isZoomed else { return .ignored }
@@ -525,6 +658,89 @@ private struct AttachmentPlayer: View {
         guard !isAnimatedGIF else { return }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         #endif
+    }
+}
+
+/// The arithmetic of pulling the viewer down to close it.
+///
+/// Its own type, and not private, for the same reason as ``MediaAspect``: whether a swipe pages,
+/// closes or springs back is a decision that cannot be checked by looking at a still frame.
+enum SwipeToDismiss {
+
+    /// What a drag is for, settled by the direction it sets off in and kept until it ends.
+    enum Intent: Equatable {
+        case undecided
+        /// A pull to close: the picture follows the finger from here on.
+        case dismiss
+        /// Anything else, which is left to the pager.
+        case other
+    }
+
+    /// Claims a drag as a pull to close only when it sets off clearly downwards.
+    ///
+    /// Clearly, because a sideways swipe to the next picture is rarely perfectly level, and one
+    /// that dipped a little must still page rather than start closing the viewer. Upwards is left
+    /// alone: there is nothing up there to go to.
+    static func intent(for translation: CGSize) -> Intent {
+        translation.height > 0 && translation.height > abs(translation.width) * 1.5
+            ? .dismiss
+            : .other
+    }
+
+    /// Whether letting go closes the viewer, judged by where the drag would have come to rest.
+    ///
+    /// The predicted end rather than the finger's position covers both ways people do this: a slow
+    /// pull well down the screen, and a short flick. A pull that is carried down and then pushed
+    /// back up predicts somewhere near the top again, and stays open — changing one's mind works.
+    static func shouldDismiss(predictedEnd: CGFloat, height: CGFloat) -> Bool {
+        predictedEnd >= threshold(height: height)
+    }
+
+    /// How far down counts as far enough.
+    ///
+    /// A fraction of the screen, with a floor so that a viewer not yet measured, or a very short
+    /// one, cannot be closed by a twitch.
+    static func threshold(height: CGFloat) -> CGFloat {
+        max(height * 0.15, 100)
+    }
+
+    /// How much of the black surround is left, from fully there to gone halfway down the screen.
+    static func backdropOpacity(drag: CGFloat, height: CGFloat) -> Double {
+        1 - progress(drag: drag, height: height)
+    }
+
+    /// How large the picture is drawn while being pulled, shrinking to three quarters.
+    static func scale(drag: CGFloat, height: CGFloat) -> CGFloat {
+        1 - progress(drag: drag, height: height) * 0.25
+    }
+
+    /// The point a drag started at, as a fraction of the viewer.
+    ///
+    /// Clamped so that a touch measured fractionally outside the viewer still lands on its edge,
+    /// and the centre for a viewer not yet measured.
+    static func anchor(for location: CGPoint, in size: CGSize) -> UnitPoint {
+        guard size.width > 0, size.height > 0 else { return .center }
+        return UnitPoint(
+            x: min(max(location.x / size.width, 0), 1),
+            y: min(max(location.y / size.height, 0), 1)
+        )
+    }
+
+    /// Where the picture flies to on its way out: on along the line it was thrown, until it is
+    /// below the bottom of the screen.
+    ///
+    /// Taken further than the throw when the throw was short, since a picture that stopped where
+    /// a gentle flick would have left it would still be on screen when the viewer closed.
+    static func exitOffset(thrownTowards predictedEnd: CGSize, height: CGFloat) -> CGSize {
+        guard predictedEnd.height > 0, predictedEnd.height < height else { return predictedEnd }
+        let stretch = height / predictedEnd.height
+        return CGSize(width: predictedEnd.width * stretch, height: height)
+    }
+
+    /// How far into the pull the drag is, from 0 at rest to 1 at half the screen.
+    private static func progress(drag: CGFloat, height: CGFloat) -> CGFloat {
+        guard height > 0 else { return 0 }
+        return min(max(drag / (height / 2), 0), 1)
     }
 }
 
