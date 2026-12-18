@@ -497,7 +497,7 @@ private struct TimelineContent: View {
             // it does not become first responder. Like a list's Home key, it leaves the selection.
             .onKeyPress(.home) {
                 guard !controller.isEmpty else { return .ignored }
-                controller.jump(to: 0)
+                controller.scrollToTop()
                 return .handled
             }
             // The configurable shortcuts, handled here as well as on the buttons that own them:
@@ -664,7 +664,7 @@ private struct TimelineContent: View {
             }
 
             Button("Scroll to Top", systemImage: "arrow.up.to.line") {
-                controller.jump(to: 0)
+                controller.scrollToTop()
             }
 
             Button("Scroll Selection to Top", systemImage: "text.insert") {

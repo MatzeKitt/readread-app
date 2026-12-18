@@ -46,6 +46,13 @@ protocol TimelineSurface: AnyObject {
     /// Scrolls the least distance that brings `row` fully into view.
     func scrollRowToVisible(_ row: Int)
 
+    /// Scrolls up to the first row, animated unless the reader has asked for less movement.
+    ///
+    /// Reported as the reader's own scroll — `surfaceUserBegan()` at the start,
+    /// `surfaceUserEnded()` once the list has come to rest — so the fold follows it live and the
+    /// position it ends at is recorded like any other.
+    func scrollToTop()
+
     /// What is at the fold now, or `nil` with no rows or no size.
     func foldReading() -> FoldReading?
 
@@ -295,6 +302,13 @@ final class TimelineController {
         gate.userBegan()
         surface.place(FoldReading(row: row, offset: 0))
         surfaceUserEnded()
+    }
+
+    /// Scrolls up to the newest row because the reader asked to — the Home key, Scroll to Top.
+    /// Animated, so it reads as travelling up the list rather than as the list being replaced.
+    func scrollToTop() {
+        guard !snapshot.isEmpty, let surface else { return }
+        surface.scrollToTop()
     }
 
     /// Brings a row into view because the reader moved the selection to it with the keyboard.

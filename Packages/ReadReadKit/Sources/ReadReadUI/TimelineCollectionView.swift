@@ -281,6 +281,11 @@ struct TimelineCollection: UIViewRepresentable {
             userEnded()
         }
 
+        /// The end of ``scrollToTop()``'s animation, the only animated scroll this list starts.
+        func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+            userEnded()
+        }
+
         private func userBegan() {
             guard !isUserScrolling else { return }
             isUserScrolling = true
@@ -356,6 +361,19 @@ struct TimelineCollection: UIViewRepresentable {
                 collectionView.setContentOffsetClamped(frame.maxY - collectionView.bounds.height
                     + collectionView.adjustedContentInset.bottom)
                 collectionView.pinned = foldReading()
+            }
+        }
+
+        /// As tapping the status bar does, which is a reader's scroll here too.
+        func scrollToTop() {
+            let top = -collectionView.adjustedContentInset.top
+            guard abs(collectionView.contentOffset.y - top) > 0.5 else { return }
+            userBegan()
+            if environment.accessibilityReduceMotion {
+                collectionView.setContentOffsetClamped(top)
+                userEnded()
+            } else {
+                collectionView.setContentOffset(CGPoint(x: collectionView.contentOffset.x, y: top), animated: true)
             }
         }
 
