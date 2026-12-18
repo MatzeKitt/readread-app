@@ -162,7 +162,7 @@ struct TimelineTable: NSViewRepresentable {
             scroll.drawsBackground = false
             scroll.automaticallyAdjustsContentInsets = true
             scroll.alphaValue = 0
-            scroll.onScrollWheel = { [weak self] in self?.scrollWheelMoved() }
+            scroll.onScrollWheel = { [weak self] event in self?.scrollWheelMoved(event) }
             scrollView = scroll
 
             table.onLayout = { [weak self] in self?.didLayout() }
@@ -363,9 +363,12 @@ struct TimelineTable: NSViewRepresentable {
 
         // MARK: Scrolling
 
-        private func scrollWheelMoved() {
-            // The reader takes over: the scroll goes on as theirs, and ends when they let go.
-            stopTopScroll()
+        private func scrollWheelMoved(_ event: NSEvent) {
+            if topScroll != nil {
+                guard Self.takesOver(event) else { return }
+                // The reader takes over: the scroll goes on as theirs, and ends when they let go.
+                stopTopScroll()
+            }
             userBegan()
             scheduleScrollEnd()
         }
@@ -391,7 +394,7 @@ struct TimelineTable: NSViewRepresentable {
             scrollEndTimer?.invalidate()
             scrollEndTimer = Timer.scheduledTimer(withTimeInterval: Self.scrollEndDelay, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self, !self.isLiveScrolling else { return }
+                    guard let self, !self.isLiveScrolling, self.topScroll == nil else { return }
                     self.userEnded()
                 }
             }
@@ -433,6 +436,8 @@ struct TimelineTable: NSViewRepresentable {
             if distance > farthest {
                 tableView.scroll(toClipY: target + farthest)
             }
+            // A scroll that just stopped would otherwise end this one when its timer fires.
+            scrollEndTimer?.invalidate()
             topScroll?.link.invalidate()
             let link = scrollView.displayLink(target: self, selector: #selector(topScrollFrame(_:)))
             link.add(to: .main, forMode: .common)
@@ -458,6 +463,18 @@ struct TimelineTable: NSViewRepresentable {
                 stopTopScroll()
                 userEnded()
             }
+        }
+
+        /// Whether a scroll event during ``scrollToTop()`` is the reader starting to scroll.
+        ///
+        /// Not every scroll event is: resting fingers on the trackpad send some without moving
+        /// anything, and a fling that was already over carries on in momentum events for a while.
+        /// Taking those for the reader stopped the scroll at its first frame, a row up the list.
+        private static func takesOver(_ event: NSEvent) -> Bool {
+            guard event.momentumPhase.isEmpty else { return false }
+            // A mouse wheel, which has no phases.
+            if event.phase.isEmpty { return event.scrollingDeltaY != 0 }
+            return event.phase.contains(.began) || event.phase.contains(.changed)
         }
 
         func stopTopScroll() {
@@ -595,10 +612,10 @@ final class HostingCell: NSTableCellView {
 /// Reports the reader's wheel and trackpad scrolling, which `NSScrollView` has no delegate for.
 final class TimelineScrollView: NSScrollView {
 
-    var onScrollWheel: (() -> Void)?
+    var onScrollWheel: ((NSEvent) -> Void)?
 
     override func scrollWheel(with event: NSEvent) {
-        onScrollWheel?()
+        onScrollWheel?(event)
         super.scrollWheel(with: event)
     }
 }
@@ -699,7 +716,9 @@ final class TimelineTableView: NSTableView {
         let minY = -scrollView.contentInsets.top
         let maxY = max(minY, frame.height - clipView.bounds.height + scrollView.contentInsets.bottom)
         let clamped = min(max(y, minY), maxY)
-        guard abs(clipView.bounds.minY - clamped) > 0.5 else { return }
+        // Exact, so a scroll lands on its target: the callers that move by a correction already
+        // skip the ones too small to matter.
+        guard clipView.bounds.minY != clamped else { return }
         clipView.setBoundsOrigin(NSPoint(x: clipView.bounds.minX, y: clamped))
         scrollView.reflectScrolledClipView(clipView)
     }
