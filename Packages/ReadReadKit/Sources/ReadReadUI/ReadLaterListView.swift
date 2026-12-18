@@ -116,7 +116,7 @@ struct ReadLaterListView: View {
                     .tag(entry.itemID)
                     // The same marking as the timeline, for the same reason. See `SelectionMarker`.
                     .listRowBackground(SelectionMarker(isSelected: selectedItemID == entry.itemID))
-                    .contextMenu {
+                    .rowContextMenu {
                         Button("Remove from Read Later", systemImage: "bookmark.slash") {
                             remove(entry.itemID)
                         }
