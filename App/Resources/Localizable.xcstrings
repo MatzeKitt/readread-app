@@ -2979,6 +2979,23 @@
         }
       }
     },
+    "Reply (field label)": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antwort"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reply"
+          }
+        }
+      }
+    },
     "Reply as": {
       "extractionState": "manual",
       "localizations": {
