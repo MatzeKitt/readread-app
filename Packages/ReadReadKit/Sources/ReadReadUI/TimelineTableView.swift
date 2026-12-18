@@ -467,14 +467,13 @@ struct TimelineTable: NSViewRepresentable {
 
         /// Whether a scroll event during ``scrollToTop()`` is the reader starting to scroll.
         ///
-        /// Not every scroll event is: resting fingers on the trackpad send some without moving
-        /// anything, and a fling that was already over carries on in momentum events for a while.
-        /// Taking those for the reader stopped the scroll at its first frame, a row up the list.
+        /// Not every scroll event is: fingers resting on the trackpad send some that move nothing,
+        /// even ones marked as changed, and a fling that was already over carries on in momentum
+        /// events for a while. Taking those for the reader stopped the scroll at its first frame.
         private static func takesOver(_ event: NSEvent) -> Bool {
-            guard event.momentumPhase.isEmpty else { return false }
-            // A mouse wheel, which has no phases.
-            if event.phase.isEmpty { return event.scrollingDeltaY != 0 }
-            return event.phase.contains(.began) || event.phase.contains(.changed)
+            guard event.momentumPhase.isEmpty, event.scrollingDeltaY != 0 else { return false }
+            // A mouse wheel has no phases.
+            return event.phase.isEmpty || event.phase.contains(.began) || event.phase.contains(.changed)
         }
 
         func stopTopScroll() {
