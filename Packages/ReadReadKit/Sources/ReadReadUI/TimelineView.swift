@@ -493,6 +493,13 @@ private struct TimelineContent: View {
             .onKeyPress(.downArrow) {
                 moveSelection(by: 1)
             }
+            // Up to the newest item, as Scroll to Top does. The table's own Home key never fires:
+            // it does not become first responder. Like a list's Home key, it leaves the selection.
+            .onKeyPress(.home) {
+                guard !controller.isEmpty else { return .ignored }
+                controller.scrollToTop()
+                return .handled
+            }
             // The configurable shortcuts, handled here as well as on the buttons that own them:
             // a bare letter does not reliably reach a toolbar shortcut from here.
             .onKeyPress(phases: .down) { press in
@@ -657,7 +664,7 @@ private struct TimelineContent: View {
             }
 
             Button("Scroll to Top", systemImage: "arrow.up.to.line") {
-                controller.jump(to: 0)
+                controller.scrollToTop()
             }
 
             Button("Scroll Selection to Top", systemImage: "text.insert") {

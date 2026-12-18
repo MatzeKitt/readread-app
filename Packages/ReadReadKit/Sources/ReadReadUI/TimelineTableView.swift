@@ -52,6 +52,9 @@ struct TimelineTable: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: TimelineScrollView, coordinator: Coordinator) {
+        // The display link holds the coordinator, and would otherwise report the scroll's end to a
+        // controller that is no longer showing it.
+        coordinator.stopTopScroll()
         coordinator.controller.detach()
     }
 
@@ -70,6 +73,14 @@ struct TimelineTable: NSViewRepresentable {
         /// A mouse wheel sends discrete events with no end, unlike a trackpad gesture, so the end
         /// of an interaction can only be inferred from the events stopping.
         private static let scrollEndDelay: TimeInterval = 0.2
+
+        /// How long ``scrollToTop()`` takes.
+        private static let topScrollDuration: CFTimeInterval = 0.35
+
+        /// How many screens of list ``scrollToTop()`` travels at most. From further down, the list
+        /// jumps to that distance first: crossing hundreds of rows in a third of a second shows
+        /// nothing but a blur, and every frame would measure a screen of rows only to skip past them.
+        private static let topScrollMaxScreens: CGFloat = 3
 
         let controller: TimelineController
 
@@ -98,6 +109,17 @@ struct TimelineTable: NSViewRepresentable {
         private var isUserScrolling = false
         private var isLiveScrolling = false
         private var scrollEndTimer: Timer?
+
+        /// The ``scrollToTop()`` in progress, if any.
+        private var topScroll: TopScroll?
+
+        private struct TopScroll {
+            let link: CADisplayLink
+            /// The first frame's time, which is when the animation counts as having started.
+            var start: CFTimeInterval?
+            /// The share of the distance still to go after the last frame.
+            var remaining: CGFloat = 1
+        }
 
         private var isSyncingSelection = false
         private var hasRevealed = false
@@ -140,7 +162,7 @@ struct TimelineTable: NSViewRepresentable {
             scroll.drawsBackground = false
             scroll.automaticallyAdjustsContentInsets = true
             scroll.alphaValue = 0
-            scroll.onScrollWheel = { [weak self] in self?.scrollWheelMoved() }
+            scroll.onScrollWheel = { [weak self] event in self?.scrollWheelMoved(event) }
             scrollView = scroll
 
             table.onLayout = { [weak self] in self?.didLayout() }
@@ -341,12 +363,18 @@ struct TimelineTable: NSViewRepresentable {
 
         // MARK: Scrolling
 
-        private func scrollWheelMoved() {
+        private func scrollWheelMoved(_ event: NSEvent) {
+            if topScroll != nil {
+                guard Self.takesOver(event) else { return }
+                // The reader takes over: the scroll goes on as theirs, and ends when they let go.
+                stopTopScroll()
+            }
             userBegan()
             scheduleScrollEnd()
         }
 
         @objc private func liveScrollStarted() {
+            stopTopScroll()
             isLiveScrolling = true
             userBegan()
         }
@@ -366,7 +394,7 @@ struct TimelineTable: NSViewRepresentable {
             scrollEndTimer?.invalidate()
             scrollEndTimer = Timer.scheduledTimer(withTimeInterval: Self.scrollEndDelay, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self, !self.isLiveScrolling else { return }
+                    guard let self, !self.isLiveScrolling, self.topScroll == nil else { return }
                     self.userEnded()
                 }
             }
@@ -384,6 +412,81 @@ struct TimelineTable: NSViewRepresentable {
             isUserScrolling = false
             tableView.pinned = foldReading()
             controller.surfaceUserEnded()
+        }
+
+        /// Scrolls up to the first row as a reader's scroll, frame by frame.
+        ///
+        /// Not through the clip view's animator. While the list moves, rows coming into view are
+        /// measured and the fold is held still against their new heights, which moves the clip
+        /// view under the animation; an animator interpolating from where it began would undo each
+        /// of those corrections on its next frame, and the rows would jump. Each frame here takes
+        /// whatever distance is left — corrections included — and shortens it by the eased share.
+        func scrollToTop() {
+            guard let tableView, let scrollView else { return }
+            let target = tableView.topClipOriginY
+            let distance = tableView.clipOriginY - target
+            guard distance > 0.5 else { return }
+            userBegan()
+            if environment.accessibilityReduceMotion {
+                tableView.scroll(toClipY: target)
+                userEnded()
+                return
+            }
+            let farthest = scrollView.contentView.bounds.height * Self.topScrollMaxScreens
+            if distance > farthest {
+                tableView.scroll(toClipY: target + farthest)
+            }
+            // A scroll that just stopped would otherwise end this one when its timer fires.
+            scrollEndTimer?.invalidate()
+            topScroll?.link.invalidate()
+            let link = scrollView.displayLink(target: self, selector: #selector(topScrollFrame(_:)))
+            link.add(to: .main, forMode: .common)
+            topScroll = TopScroll(link: link)
+        }
+
+        @objc private func topScrollFrame(_ link: CADisplayLink) {
+            guard var animation = topScroll, animation.link === link else {
+                link.invalidate()
+                return
+            }
+            let start = animation.start ?? link.timestamp
+            let progress = min(max((link.targetTimestamp - start) / Self.topScrollDuration, 0), 1)
+            // Ease out: away quickly from where the reader was, slowing into the top.
+            let remaining = CGFloat(pow(1 - progress, 3))
+            let target = tableView.topClipOriginY
+            let y = target + (tableView.clipOriginY - target) * remaining / animation.remaining
+            animation.start = start
+            animation.remaining = remaining
+            topScroll = animation
+            tableView.scroll(toClipY: y)
+            if progress >= 1 {
+                stopTopScroll()
+                userEnded()
+            }
+        }
+
+        /// Whether a scroll event during ``scrollToTop()`` is the reader starting to scroll.
+        ///
+        /// Not every scroll event is: fingers resting on the trackpad send some that move nothing,
+        /// even ones marked as changed, and a fling that was already over carries on in momentum
+        /// events for a while. Taking those for the reader stopped the scroll at its first frame.
+        private static func takesOver(_ event: NSEvent) -> Bool {
+            guard event.momentumPhase.isEmpty, event.scrollingDeltaY != 0 else { return false }
+            // A mouse wheel has no phases.
+            return event.phase.isEmpty || event.phase.contains(.began) || event.phase.contains(.changed)
+        }
+
+        func stopTopScroll() {
+            topScroll?.link.invalidate()
+            topScroll = nil
+        }
+
+        /// Gives way to a move the controller makes during ``scrollToTop()``, as a reader's
+        /// command. The controller ends that move itself, so this ends nothing.
+        private func yieldTopScroll() {
+            guard topScroll != nil else { return }
+            stopTopScroll()
+            isUserScrolling = false
         }
 
         private func didLayout() {
@@ -430,12 +533,14 @@ struct TimelineTable: NSViewRepresentable {
         }
 
         func place(_ placement: FoldReading) {
+            yieldTopScroll()
             tableView.pinned = placement
             tableView.pin()
         }
 
         func scrollRowToVisible(_ row: Int) {
             guard row >= 0, row < rowCount else { return }
+            yieldTopScroll()
             let frame = tableView.rect(ofRow: row)
             let top = tableView.visibleTop
             let bottom = scrollView.contentView.bounds.maxY - scrollView.contentInsets.bottom
@@ -506,10 +611,10 @@ final class HostingCell: NSTableCellView {
 /// Reports the reader's wheel and trackpad scrolling, which `NSScrollView` has no delegate for.
 final class TimelineScrollView: NSScrollView {
 
-    var onScrollWheel: (() -> Void)?
+    var onScrollWheel: ((NSEvent) -> Void)?
 
     override func scrollWheel(with event: NSEvent) {
-        onScrollWheel?()
+        onScrollWheel?(event)
         super.scrollWheel(with: event)
     }
 }
@@ -559,8 +664,14 @@ final class TimelineTableView: NSTableView {
         enclosingScrollView?.contentView
     }
 
-    private var clipOriginY: CGFloat {
+    /// How far down the list the viewport is scrolled, in table coordinates.
+    var clipOriginY: CGFloat {
         clipView?.bounds.minY ?? 0
+    }
+
+    /// ``clipOriginY`` with the list at its top: the first row's top just under the toolbar.
+    var topClipOriginY: CGFloat {
+        -insetTop
     }
 
     private var insetTop: CGFloat {
@@ -604,7 +715,9 @@ final class TimelineTableView: NSTableView {
         let minY = -scrollView.contentInsets.top
         let maxY = max(minY, frame.height - clipView.bounds.height + scrollView.contentInsets.bottom)
         let clamped = min(max(y, minY), maxY)
-        guard abs(clipView.bounds.minY - clamped) > 0.5 else { return }
+        // Exact, so a scroll lands on its target: the callers that move by a correction already
+        // skip the ones too small to matter.
+        guard clipView.bounds.minY != clamped else { return }
         clipView.setBoundsOrigin(NSPoint(x: clipView.bounds.minX, y: clamped))
         scrollView.reflectScrolledClipView(clipView)
     }
