@@ -615,7 +615,7 @@ private struct TimelineContent: View {
                 }
                 .tint(.orange)
             }
-            .contextMenu {
+            .rowContextMenu {
                 // Shared with the search results, which show the same rows in the same column.
                 ItemActionsMenu(
                     item: item,

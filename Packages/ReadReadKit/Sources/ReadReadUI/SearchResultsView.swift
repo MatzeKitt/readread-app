@@ -108,7 +108,7 @@ private struct SearchResultsList: View {
                         }
                         .tint(.orange)
                     }
-                    .contextMenu {
+                    .rowContextMenu {
                         ItemActionsMenu(
                             item: item,
                             accounts: accounts,

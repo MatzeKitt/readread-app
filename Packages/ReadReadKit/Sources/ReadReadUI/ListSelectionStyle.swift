@@ -57,6 +57,34 @@ struct SelectionMarker: View {
 
 extension View {
 
+    /// A context menu for an item row, lifted on a surface of its own.
+    ///
+    /// On iOS a long press lifts the view the menu is attached to and shows it above the dimmed
+    /// list. The row has no background of its own — its fill is ``SelectionMarker``, drawn behind
+    /// it by the cell or as the list row's background, and that stays behind — so the lifted
+    /// preview was bare text, laid over the menu and over the text of the rows around it.
+    ///
+    /// The backing is the plain background, not the selection fill, even under a selected row. The
+    /// marker's fill, drawn as a cell background, comes out next to white; the same style drawn in
+    /// the row comes out a visibly darker grey, and boxed the selected row's text inside its
+    /// outline. The plain background is what the marker's fill already looks like.
+    ///
+    /// It reaches ``RowMenuBacking/outset`` into the row's horizontal margins, so the lifted text is
+    /// not set flush against the edges of its surface. The negative padding takes that back out of
+    /// the layout, so the row is measured and placed exactly as before.
+    ///
+    /// A plain `contextMenu` on the Mac, where the menu opens at the pointer and lifts nothing.
+    func rowContextMenu<MenuItems: View>(@ViewBuilder menuItems: () -> MenuItems) -> some View {
+        #if os(macOS)
+        contextMenu(menuItems: menuItems)
+        #else
+        padding(.horizontal, RowMenuBacking.outset)
+            .background(.background)
+            .contextMenu(menuItems: menuItems)
+            .padding(.horizontal, -RowMenuBacking.outset)
+        #endif
+    }
+
     /// Suppresses the backing list's own selection fill, so ``SelectionMarker`` is the only marking.
     ///
     /// `listRowBackground` alone is not enough on macOS: the table draws its selection over the
@@ -157,6 +185,14 @@ private struct PlainListSelection: View {
     var body: some View { Color.clear }
 }
 #endif
+
+/// The surface ``SwiftUI/View/rowContextMenu(menuItems:)`` lifts an item row on.
+enum RowMenuBacking {
+
+    /// How far the surface reaches past the row's content on each side. Less than the margin a
+    /// row is inset by on iOS, so the surface never reaches the selection marker's outline.
+    static let outset: CGFloat = 12
+}
 
 /// The line between two timeline items.
 enum RowSeparator {
