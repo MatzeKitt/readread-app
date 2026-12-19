@@ -141,6 +141,22 @@ struct MediaViewer: View {
 
             chrome
         }
+        #if os(iOS)
+        // On the viewer, which stays put, and not on the pager it moves. See ``swipeToDismiss``.
+        //
+        // Simultaneous, because the pager's own pan has to keep working for sideways swipes; which
+        // of the two a drag is for is decided by its direction. Withheld while zoomed, where a
+        // drag belongs to the picture's own pan.
+        .simultaneousGesture(swipeToDismiss, including: isZoomed ? .subviews : .all)
+        .onChange(of: isDragging) { _, dragging in
+            guard !dragging else { return }
+            // A turn later, so a drag that ended normally has been through `onEnded` first and
+            // cleared its intent; only one the system took away is still marked as a pull here.
+            Task { @MainActor in
+                if dragIntent == .dismiss { cancelDismissDrag() }
+            }
+        }
+        #endif
         .onGeometryChange(for: CGSize.self) { $0.size } action: { viewerSize = $0 }
         // Deliberately no frame of its own. On the Mac a sheet takes the size of its content, so
         // an ideal size named here *is* the sheet's size — a fixed 900 by 700 regardless of the
@@ -201,20 +217,6 @@ struct MediaViewer: View {
         // on its way down does not page to the neighbouring picture at the same time.
         .scrollDisabled(isZoomed || attachments.count == 1 || dragIntent == .dismiss)
         .scrollIndicators(.hidden)
-        #if os(iOS)
-        // Simultaneous, because the pager's own pan has to keep working for sideways swipes; which
-        // of the two a drag is for is decided by its direction. Withheld while zoomed, where a
-        // drag belongs to the picture's own pan.
-        .simultaneousGesture(swipeToDismiss, including: isZoomed ? .subviews : .all)
-        .onChange(of: isDragging) { _, dragging in
-            guard !dragging else { return }
-            // A turn later, so a drag that ended normally has been through `onEnded` first and
-            // cleared its intent; only one the system took away is still marked as a pull here.
-            Task { @MainActor in
-                if dragIntent == .dismiss { cancelDismissDrag() }
-            }
-        }
-        #endif
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { pagerInsets = $0 }
         // Held here rather than in each page's `onDisappear`, which is where it was: with a lazy
         // stack the page that disappears is usually *not* the page you are looking at, so leaving
@@ -262,6 +264,12 @@ struct MediaViewer: View {
     ///
     /// The close button sits in the top corner, the one place on a large phone that a thumb holding
     /// it cannot reach.
+    ///
+    /// Attached to the viewer as a whole, never to the pager. The pager is the very view the drag
+    /// moves and shrinks, and a gesture on it reads the finger against wherever the picture has
+    /// already got to: each reading came out short by the distance the picture had just followed,
+    /// the next one long again, and the picture jumped back and forth between the two on every
+    /// frame of the way down.
     private var swipeToDismiss: some Gesture {
         DragGesture(minimumDistance: 12)
             .updating($isDragging) { _, dragging, _ in dragging = true }
