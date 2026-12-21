@@ -140,6 +140,7 @@ private struct OnboardingSyncSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
+        #if os(macOS)
         VStack(spacing: 0) {
             Text("Set Up Sync")
                 .font(.headline)
@@ -147,10 +148,7 @@ private struct OnboardingSyncSheet: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
 
-            Form {
-                SyncEndpointSection()
-            }
-            .formStyle(.grouped)
+            form
 
             HStack {
                 Spacer()
@@ -159,8 +157,26 @@ private struct OnboardingSyncSheet: View {
             }
             .padding(20)
         }
-        #if os(macOS)
         .frame(width: 460, height: 420)
+        #else
+        // A navigation bar on iOS, for the reason `SignInSheet` gives.
+        NavigationStack {
+            form
+                .navigationTitle("Set Up Sync")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
+                }
+        }
         #endif
+    }
+
+    private var form: some View {
+        Form {
+            SyncEndpointSection()
+        }
+        .formStyle(.grouped)
     }
 }

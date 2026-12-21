@@ -391,6 +391,14 @@ struct SyncEndpointSection: View {
             // SecurityAgent prompt the user could not even see.
             hasStoredToken = await services.endpoint.hasToken()
         }
+        // What was typed is kept when the screen is left without pressing Return. Nothing else
+        // says it was not saved, and the onboarding sheet's Done, iOS's Settings Done or a swipe
+        // closing either would otherwise throw away an address and token typed in full.
+        .onDisappear {
+            if settings != services.endpoint.loadSettings() || !token.isEmpty {
+                save()
+            }
+        }
     }
 
     @ViewBuilder
