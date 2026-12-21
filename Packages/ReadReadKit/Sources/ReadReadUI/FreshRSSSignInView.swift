@@ -256,6 +256,7 @@ struct SignInSheet<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
+        #if os(macOS)
         VStack(spacing: 0) {
             Text(title)
                 .font(.headline)
@@ -263,18 +264,7 @@ struct SignInSheet<Content: View>: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
 
-            Form {
-                content
-
-                if let error {
-                    Section {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                    }
-                }
-            }
-            .formStyle(.grouped)
-            .disabled(isBusy)
+            form
 
             HStack {
                 if isBusy {
@@ -295,8 +285,47 @@ struct SignInSheet<Content: View>: View {
             }
             .padding(20)
         }
-        #if os(macOS)
         .frame(width: 460, height: 460)
+        #else
+        // A navigation bar on iOS rather than the Mac's title and button row. Drawn by hand, the
+        // title and the buttons sat on the plain sheet background, a white strip above and below
+        // a form in the grouped grey — and a bar is where iOS puts a sheet's Cancel and Done.
+        NavigationStack {
+            form
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        // The system's own glyph rather than the word. Spelled out, Cancel and a
+                        // long submit title such as German's "Fortfahren" left the title a few
+                        // letters and an ellipsis.
+                        Button(role: .cancel, action: onCancel)
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        if isBusy {
+                            ProgressView()
+                        } else {
+                            Button(submitTitle, action: onSubmit)
+                                .disabled(!canSubmit)
+                        }
+                    }
+                }
+        }
         #endif
+    }
+
+    private var form: some View {
+        Form {
+            content
+
+            if let error {
+                Section {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .disabled(isBusy)
     }
 }

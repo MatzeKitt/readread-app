@@ -303,7 +303,10 @@ private struct AccountRow: View {
 // MARK: - Sync endpoint
 
 /// The position-sync service: an address and a bearer token.
-private struct SyncEndpointSection: View {
+///
+/// Also shown on its own by `OnboardingOverlay`, for a device whose accounts are meant to arrive
+/// by sync.
+struct SyncEndpointSection: View {
 
     @Environment(AppServices.self) private var services
 
@@ -387,6 +390,14 @@ private struct SyncEndpointSection: View {
             // `View` is `@MainActor`, and the synchronous read here froze the whole app behind a
             // SecurityAgent prompt the user could not even see.
             hasStoredToken = await services.endpoint.hasToken()
+        }
+        // What was typed is kept when the screen is left without pressing Return. Nothing else
+        // says it was not saved, and the onboarding sheet's Done, iOS's Settings Done or a swipe
+        // closing either would otherwise throw away an address and token typed in full.
+        .onDisappear {
+            if settings != services.endpoint.loadSettings() || !token.isEmpty {
+                save()
+            }
         }
     }
 
