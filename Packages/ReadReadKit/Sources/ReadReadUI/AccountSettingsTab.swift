@@ -303,7 +303,10 @@ private struct AccountRow: View {
 // MARK: - Sync endpoint
 
 /// The position-sync service: an address and a bearer token.
-private struct SyncEndpointSection: View {
+///
+/// Also shown on its own by `OnboardingOverlay`, for a device whose accounts are meant to arrive
+/// by sync.
+struct SyncEndpointSection: View {
 
     @Environment(AppServices.self) private var services
 

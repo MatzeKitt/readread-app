@@ -163,6 +163,9 @@ public struct RootView: View {
             )
             .focused($focusedColumn, equals: .detail)
         }
+        // Over the shell rather than instead of it, so the first account's items land in columns
+        // that are already built. Empty, and out of the way, once there is an account.
+        .overlay { OnboardingOverlay() }
         // Raised here, at the window, rather than where the action started: a Like is started from
         // a context menu, which has closed by the time the instance answers, and an alert attached
         // to something inside a menu never gets presented.
