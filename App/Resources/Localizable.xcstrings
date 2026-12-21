@@ -596,6 +596,17 @@
         }
       }
     },
+    "Automatic": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch"
+          }
+        }
+      }
+    },
     "Back": {
       "extractionState": "manual",
       "localizations": {
@@ -1168,6 +1179,28 @@
         }
       }
     },
+    "Edit": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bearbeiten"
+          }
+        }
+      }
+    },
+    "Edit Post": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beitrag bearbeiten"
+          }
+        }
+      }
+    },
     "Edit Rule": {
       "extractionState": "manual",
       "localizations": {
@@ -1241,6 +1274,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Etwas zum Abgleichen eingeben."
+          }
+        }
+      }
+    },
+    "Everyone who can see the post can also see its earlier versions.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle, die den Beitrag sehen können, sehen auch seine früheren Fassungen."
           }
         }
       }
@@ -1754,6 +1798,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tastaturkurzbefehle"
+          }
+        }
+      }
+    },
+    "Language": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprache"
           }
         }
       }
@@ -2682,6 +2737,23 @@
         }
       }
     },
+    "Post (field label)": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beitrag"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Post"
+          }
+        }
+      }
+    },
     "Posts": {
       "extractionState": "manual",
       "localizations": {
@@ -2689,6 +2761,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Beiträge"
+          }
+        }
+      }
+    },
+    "Posts with a poll cannot be edited here.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beiträge mit Umfrage können hier nicht bearbeitet werden."
           }
         }
       }
@@ -4367,6 +4450,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ganzes Wort"
+          }
+        }
+      }
+    },
+    "Write a post…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beitrag schreiben …"
           }
         }
       }

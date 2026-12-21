@@ -122,4 +122,51 @@ struct StatusActionSymbolTests {
         #expect(NSImage(systemSymbolName: "arrow.2.squarepath.circle.fill", accessibilityDescription: nil) == nil)
         #endif
     }
+
+    // MARK: - Edit
+
+    private func ownPost(accountID: UUID, poll: StatusPoll?, examined: Bool = true) -> CachedItem {
+        let key = SortKey(millis: 1_700_000_000_000, id: "own")
+        let item = CachedItem(
+            id: "own",
+            sourceID: "mastodon:home",
+            accountID: accountID,
+            kind: .status,
+            title: "Hallo.",
+            authorHandle: "matze",
+            publishedAt: .now,
+            sortKey: key,
+            ingestKey: key
+        )
+        if examined { item.poll = poll }
+        return item
+    }
+
+    private func author(_ id: UUID) -> StatusInteractions.Actor {
+        StatusInteractions.Actor(id: id, displayName: "Matze", serverURLString: "https://dewp.space", username: "matze")
+    }
+
+    /// The bug this pins: a post examined and found to have no poll stores an empty poll id, not
+    /// nil, and Edit was hidden on every one of them.
+    @Test("Edit is offered on the reader's own post without a poll, examined or not", arguments: [true, false])
+    func editOfferedWithoutPoll(_ examined: Bool) {
+        let id = UUID()
+        let item = ownPost(accountID: id, poll: nil, examined: examined)
+        #expect(StatusActionMenu.editingAuthor(of: item, among: [author(id)])?.id == id)
+    }
+
+    @Test("Edit is not offered on a post with a poll")
+    func editNotOfferedWithPoll() {
+        let id = UUID()
+        let poll = StatusPoll(id: "9", options: [], votesCount: 0, isExpired: false, allowsMultiple: false, expiresAt: nil)
+        #expect(StatusActionMenu.editingAuthor(of: ownPost(accountID: id, poll: poll), among: [author(id)]) == nil)
+    }
+
+    @Test("Edit is not offered on someone else's post")
+    func editNotOfferedOnOthers() {
+        let id = UUID()
+        let item = ownPost(accountID: id, poll: nil)
+        item.authorHandle = "someone"
+        #expect(StatusActionMenu.editingAuthor(of: item, among: [author(id)]) == nil)
+    }
 }

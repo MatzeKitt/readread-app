@@ -578,11 +578,14 @@ public actor MastodonClient {
     /// - Parameter spoilerText: The content warning. Empty means none; the field is only sent when
     ///   it has something in it, because sending `spoiler_text=` empty marks some instances' posts
     ///   as warned with a blank warning.
+    /// - Parameter language: An ISO 639 code. Nil leaves it to the instance, which takes the
+    ///   account's default posting language, or guesses from the text when there is none.
     public func postStatus(
         _ text: String,
         inReplyTo: MastodonStatusID? = nil,
         visibility: MastodonVisibility,
         spoilerText: String = "",
+        language: String? = nil,
         idempotencyKey: String
     ) async throws -> MastodonStatus {
         var fields = [
@@ -595,6 +598,9 @@ public actor MastodonClient {
         let warning = spoilerText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !warning.isEmpty {
             fields["spoiler_text"] = warning
+        }
+        if let language, !language.isEmpty {
+            fields["language"] = language
         }
 
         var request = try request(path: "api/v1/statuses", query: [])
@@ -613,6 +619,69 @@ public actor MastodonClient {
             // The instance read it and said no — over its character limit, or a visibility it does
             // not offer. Its own explanation is in the body and is deliberately not carried out of
             // here: an `HTTPError` holds the request, whose header holds the token.
+            throw MastodonError.rejected
+        }
+    }
+
+    // MARK: - Editing
+
+    /// What a post was written as: its plain text and its content warning.
+    ///
+    /// `GET /api/v1/statuses/:id/source`, since Mastodon 3.5. The status itself only carries the
+    /// rendered HTML, which has lost the difference between a typed URL and its shortened link
+    /// text, and a mention's handle and its display. Editing has to start from what the author
+    /// typed, or saving an untouched post would change it.
+    public func statusSource(_ id: MastodonStatusID) async throws -> MastodonStatusSource {
+        try await get("api/v1/statuses/\(id.rawValue)/source", query: [], as: MastodonStatusSource.self)
+    }
+
+    /// Replaces the text of one of the account's own posts.
+    ///
+    /// `PUT /api/v1/statuses/:id`. Mastodon treats every field of an edit as the post's new state,
+    /// including the ones left out: a post edited without `media_ids` loses its attachments, one
+    /// without `spoiler_text` its content warning, and one without `sensitive` its media's
+    /// sensitive flag. So all of them are sent, the attachments in their existing order.
+    ///
+    /// A poll cannot be carried over the same way. Sending its options back would restart its
+    /// deadline, and leaving it out deletes it — which is why this has no poll parameter, and why
+    /// the app does not offer to edit a post that has one.
+    ///
+    /// - Parameter sensitive: Sent only when true. The instance reads the form value `false` as a
+    ///   string, which Ruby counts as set, and would then clear the flag that a content warning
+    ///   implies.
+    /// - Parameter language: An ISO 639 code. Nil keeps the post's language.
+    public func editStatus(
+        _ id: MastodonStatusID,
+        text: String,
+        spoilerText: String,
+        sensitive: Bool,
+        language: String?,
+        mediaIDs: [String]
+    ) async throws -> MastodonStatus {
+        var fields = [
+            "status": text,
+            "spoiler_text": spoilerText.trimmingCharacters(in: .whitespacesAndNewlines),
+        ]
+        if sensitive {
+            fields["sensitive"] = "true"
+        }
+        if let language, !language.isEmpty {
+            fields["language"] = language
+        }
+
+        var request = try request(path: "api/v1/statuses/\(id.rawValue)", query: [])
+        request.httpMethod = "PUT"
+        Self.setForm(fields, lists: ["media_ids[]": mediaIDs], on: &request)
+
+        do {
+            let reply = try await authorizedReply(for: request, forbidden: .writeNotAuthorized)
+            do {
+                return try JSONDecoder.mastodon.decode(MastodonStatus.self, from: reply.data)
+            } catch let error as DecodingError {
+                throw MastodonError.unexpectedResponse(String(describing: error))
+            }
+        } catch let error as HTTPError where error.isUnprocessable {
+            // Over the limit, or an attachment the instance no longer has. See `postStatus`.
             throw MastodonError.rejected
         }
     }
@@ -764,15 +833,26 @@ public actor MastodonClient {
     /// permits `&`, `=` and `+` through — so a post containing any of them would be read back by
     /// the instance as extra form fields, or have its pluses turned into spaces. A reply is free
     /// text written by a person, so it contains those characters routinely.
-    static func setForm(_ fields: [String: String], on request: inout URLRequest) {
+    ///
+    /// - Parameter lists: Fields that repeat, such as `media_ids[]`, each written once per value
+    ///   and in the order given, after the single fields. The order of a list is meaningful: it is
+    ///   the order of a post's attachments.
+    static func setForm(
+        _ fields: [String: String],
+        lists: [String: [String]] = [:],
+        on request: inout URLRequest
+    ) {
         let unreserved = CharacterSet(
             charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
         )
-        let body = fields
-            // Sorted so the body is a function of the fields alone: an idempotency key covers a
-            // repeat of the same post, and a test asserting on a body cannot assert on a dictionary
-            // ordering that changes per launch.
-            .sorted { $0.key < $1.key }
+        // Sorted so the body is a function of the fields alone: an idempotency key covers a
+        // repeat of the same post, and a test asserting on a body cannot assert on a dictionary
+        // ordering that changes per launch.
+        let single = fields.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+        let repeated = lists.sorted { $0.key < $1.key }.flatMap { key, values in
+            values.map { (key, $0) }
+        }
+        let body = (single + repeated)
             .map { key, value in
                 let encodedKey = key.addingPercentEncoding(withAllowedCharacters: unreserved) ?? key
                 let encodedValue = value.addingPercentEncoding(withAllowedCharacters: unreserved) ?? value

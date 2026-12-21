@@ -722,6 +722,69 @@ public final class AppServices {
         }
     }
 
+    /// Fetches one of the reader's own posts as it stands on the instance, for the edit sheet.
+    ///
+    /// A failure is handed back rather than raised at the window: the sheet is already open, and
+    /// says so in place of the fields it could not fill.
+    ///
+    /// - Returns: The post, or a sentence saying why it cannot be edited.
+    public func editablePost(
+        statusID: String,
+        statusURL: URL?,
+        as account: StatusInteractions.Actor,
+        isOwningAccount: Bool
+    ) async -> Result<StatusInteractions.EditablePost, EditFailure> {
+        do {
+            return .success(try await StatusInteractions().editablePost(
+                statusID: statusID,
+                statusURL: statusURL,
+                as: account,
+                isOwningAccount: isOwningAccount
+            ))
+        } catch let failure as StatusInteractions.Failure {
+            return .failure(EditFailure(message: Self.describe(failure)))
+        } catch {
+            return .failure(EditFailure(message: Self.describe(.failed)))
+        }
+    }
+
+    /// Why a post could not be opened for editing, as a sentence.
+    public struct EditFailure: Error, Equatable {
+        public let message: String
+    }
+
+    /// Saves an edit to one of the reader's own posts, then fetches the post again so its row
+    /// shows the new text.
+    ///
+    /// The row is not written from the edit itself. Fetching it again goes through the same path
+    /// as a refresh — filter rules, the plain text for search, the edited date — so an edited post
+    /// is stored exactly as it would be if it had arrived that way.
+    ///
+    /// - Returns: A sentence to show when it failed, or nil on success.
+    @discardableResult
+    public func edit(
+        _ edit: StatusInteractions.Edit,
+        of post: StatusInteractions.EditablePost,
+        item: CachedItem,
+        as account: StatusInteractions.Actor
+    ) async -> String? {
+        do {
+            try await StatusInteractions().edit(edit, of: post, as: account)
+        } catch let failure as StatusInteractions.Failure {
+            return report(failure)
+        } catch {
+            return report(.failed)
+        }
+
+        lastActionFailure = nil
+        // The edit itself has been saved; a row that stays as it was until the next refresh is
+        // not worth an alert.
+        let itemID = item.id
+        openedPostRefreshes[itemID] = .now
+        _ = try? await StatusRefresh(container: container).refresh(itemID: itemID)
+        return nil
+    }
+
     /// Mutes a post's author, and clears what they have already put in the timeline.
     ///
     /// Two halves that have to be read together. The instance stops delivering their posts, which
@@ -921,6 +984,8 @@ public final class AppServices {
             String(localized: "\(account)'s server would not accept that. It may be too long.")
         case .noAuthorToMute:
             String(localized: "This post does not say enough about its author to mute them.")
+        case .pollNotEditable:
+            String(localized: "Posts with a poll cannot be edited here.")
         case .failed:
             String(localized: "That did not work. The server may be unreachable.")
         }

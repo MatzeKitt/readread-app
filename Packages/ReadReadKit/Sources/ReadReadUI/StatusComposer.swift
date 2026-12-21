@@ -39,6 +39,10 @@ final class StatusComposer {
         /// `user@host`, without the leading `@`.
         let authorHandle: String
 
+        /// The language the post being answered is marked as, which the reply starts out in. Nil
+        /// when the instance did not record one.
+        let parentLanguage: String?
+
         /// What the post says, for the composer to show above the field. A reply written without
         /// the post in front of you is a reply to what you remember it saying.
         let excerpt: String
@@ -55,6 +59,29 @@ final class StatusComposer {
         /// ``StatusInteractions/Reply/idempotencyKey``. Putting it on the draft rather than on the
         /// send is what guarantees that: there is nowhere else for it to be regenerated.
         let idempotencyKey = UUID().uuidString
+    }
+
+    /// One of the reader's own posts being edited.
+    struct EditDraft: Identifiable {
+
+        let id = UUID()
+
+        /// The row the post is stored as, fetched again once the edit is saved.
+        let item: CachedItem
+
+        /// The **displayed** status's id, on the instance of the account the post arrived in: on a
+        /// boost of the reader's own post, the post rather than the boost.
+        let statusID: String
+
+        /// The post's URL, which the author's instance is asked about when the post arrived in
+        /// another of the reader's accounts.
+        let statusURL: URL?
+
+        /// The account that wrote it, which is the only one that can edit it.
+        let author: StatusInteractions.Actor
+
+        /// Whether the author is also the account the post arrived in, so `statusID` is theirs.
+        var isOwningAccount: Bool { author.id == item.accountID }
     }
 
     /// A mute waiting to be confirmed.
@@ -90,6 +117,7 @@ final class StatusComposer {
     }
 
     var replyDraft: ReplyDraft?
+    var editDraft: EditDraft?
     var muteRequest: MuteRequest?
     var subscriptionDraft: SubscriptionDraft?
 
@@ -119,6 +147,22 @@ final class StatusComposer {
     }
 
     func dismissReply() { replyDraft = nil }
+
+    /// Opens the edit sheet for one of the reader's own posts, or answers false when the row cannot
+    /// support one — see ``reply(to:)`` for why that is a `Bool`.
+    @discardableResult
+    func edit(_ item: CachedItem, as author: StatusInteractions.Actor) -> Bool {
+        guard let status = Self.status(for: item) else { return false }
+        editDraft = EditDraft(
+            item: item,
+            statusID: status.displayStatus.id.rawValue,
+            statusURL: item.url,
+            author: author
+        )
+        return true
+    }
+
+    func dismissEdit() { editDraft = nil }
 
     /// Opens the sheet for a new subscription, entered by link.
     func newSubscription(accountID: UUID?) {
@@ -196,6 +240,7 @@ final class StatusComposer {
             parentVisibility: MastodonVisibility(statusValue: subject.visibility),
             authorName: subject.account.bestDisplayName,
             authorHandle: subject.account.acct,
+            parentLanguage: subject.language,
             // A warned post's `title` is its warning, and its excerpt is empty. The post's own words
             // are what a reply answers, so they are quoted instead.
             excerpt: item.isBehindContentWarning
