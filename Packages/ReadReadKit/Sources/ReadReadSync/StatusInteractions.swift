@@ -62,6 +62,10 @@ public struct StatusInteractions: Sendable {
         /// same answer as "the server said no".
         case noAuthorToMute
 
+        /// The post has a poll, which an edit would either delete or restart. See
+        /// `MastodonClient.editStatus`.
+        case pollNotEditable
+
         /// Anything else: the instance is down, the network is gone, the post was deleted.
         case failed
     }
@@ -112,10 +116,16 @@ public struct StatusInteractions: Sendable {
         public var displayName: String
         public var serverURLString: String?
 
-        public init(id: UUID, displayName: String, serverURLString: String?) {
+        /// The account's own username on its instance, without a domain. Empty when the record
+        /// does not know it. Only used to recognise the account's own posts; see
+        /// ``StatusInteractions/isOwnPost(authorHandle:owner:)``.
+        public var username: String
+
+        public init(id: UUID, displayName: String, serverURLString: String?, username: String = "") {
             self.id = id
             self.displayName = displayName
             self.serverURLString = serverURLString
+            self.username = username
         }
     }
 
@@ -141,6 +151,10 @@ public struct StatusInteractions: Sendable {
 
         public var visibility: MastodonVisibility
 
+        /// The language the reply is written in, as an ISO 639 code. Nil leaves it to the
+        /// instance.
+        public var language: String?
+
         /// Identifies this draft to the instance, so a retry cannot post it twice.
         ///
         /// Belongs to the *draft*, not to the attempt: it is minted once when the composer opens
@@ -153,11 +167,13 @@ public struct StatusInteractions: Sendable {
             text: String,
             spoilerText: String = "",
             visibility: MastodonVisibility,
+            language: String? = nil,
             idempotencyKey: String = UUID().uuidString
         ) {
             self.text = text
             self.spoilerText = spoilerText
             self.visibility = visibility
+            self.language = language
             self.idempotencyKey = idempotencyKey
         }
     }
@@ -247,7 +263,172 @@ public struct StatusInteractions: Sendable {
                 inReplyTo: targetID,
                 visibility: reply.visibility,
                 spoilerText: reply.spoilerText,
+                language: reply.language,
                 idempotencyKey: reply.idempotencyKey
+            )
+        } catch {
+            throw Self.failure(from: error, account: account.displayName)
+        }
+    }
+
+    // MARK: - Editing
+
+    /// One of the reader's own posts, as it stands on the instance, ready to be edited.
+    public struct EditablePost: Sendable, Equatable {
+
+        /// The post's id on the author's instance.
+        public var statusID: String
+
+        /// What the author typed, rather than the HTML the instance rendered from it.
+        public var text: String
+        public var spoilerText: String
+
+        /// An ISO 639 code, or nil when the instance never recorded one.
+        public var language: String?
+
+        /// Carried through the edit unchanged. Mastodon takes an edit as the post's whole new
+        /// state, so anything not sent back is removed — see `MastodonClient.editStatus`.
+        public var isSensitive: Bool
+        public var mediaIDs: [String]
+
+        public init(
+            statusID: String,
+            text: String,
+            spoilerText: String,
+            language: String?,
+            isSensitive: Bool,
+            mediaIDs: [String]
+        ) {
+            self.statusID = statusID
+            self.text = text
+            self.spoilerText = spoilerText
+            self.language = language
+            self.isSensitive = isSensitive
+            self.mediaIDs = mediaIDs
+        }
+    }
+
+    /// What an edit changes. Everything else about the post stays as it is.
+    public struct Edit: Sendable, Equatable {
+
+        public var text: String
+
+        /// The content warning. Empty removes it.
+        public var spoilerText: String
+
+        /// An ISO 639 code. Nil keeps the post's language.
+        public var language: String?
+
+        public init(text: String, spoilerText: String = "", language: String? = nil) {
+            self.text = text
+            self.spoilerText = spoilerText
+            self.language = language
+        }
+    }
+
+    /// Which of the reader's accounts wrote a post, if any did — the one account that can edit it.
+    ///
+    /// Not only the account the post arrived in. A reader with two accounts sees their own posts
+    /// arrive in the other one's timeline too, and the copy the merged lists keep may well be that
+    /// one — see `DuplicateElection`. The post is no less theirs to edit for it.
+    ///
+    /// Matched on the handle, because that is what the row carries. A bare `acct`, without a
+    /// domain, is an account on the instance the post arrived through, so it can only be the
+    /// owning account. One with a domain is matched against the username and the server of every
+    /// account. That assumes an instance's handles carry the host it is reached at, which is true
+    /// unless the instance serves its web interface from a different domain than its handles.
+    ///
+    /// - Parameters:
+    ///   - authorHandle: The row's ``CachedItem/authorHandle``: the displayed post's `acct`.
+    ///   - ownerID: The account the post arrived in.
+    ///   - accounts: Every account that could act.
+    public static func author(
+        ofPostBy authorHandle: String?,
+        arrivedIn ownerID: UUID,
+        among accounts: [Actor]
+    ) -> Actor? {
+        guard let authorHandle else { return nil }
+        let handle = AuthorMute.normalised(authorHandle).lowercased()
+        let parts = handle.split(separator: "@", omittingEmptySubsequences: false)
+        guard let username = parts.first, !username.isEmpty, parts.count <= 2 else { return nil }
+
+        func isNamed(_ account: Actor) -> Bool {
+            !account.username.isEmpty && AuthorMute.normalised(account.username).lowercased() == username
+        }
+
+        guard parts.count == 2 else {
+            return accounts.first { $0.id == ownerID && isNamed($0) }
+        }
+        let domain = parts[1]
+        return accounts.first { account in
+            isNamed(account)
+                && account.serverURLString.flatMap { URL(string: $0)?.host()?.lowercased() } == String(domain)
+        }
+    }
+
+    /// Fetches one of the account's own posts as it stands, so it can be edited.
+    ///
+    /// When the post was seen through another of the reader's accounts, its id on the row is that
+    /// account's instance's; the author's instance is asked what it calls the post first, by its
+    /// URL, as replying as another account does.
+    ///
+    /// Read fresh rather than from the stored row: the row's payload holds the rendered HTML, not
+    /// what was typed, and its attachments as of when it arrived.
+    ///
+    /// The status first and its source after, rather than both at once: a post with a poll is
+    /// turned away on the status alone, without asking for a source nobody will see.
+    ///
+    /// - Throws: ``Failure/pollNotEditable`` for a post with a poll, and
+    ///   ``Failure/notFoundOnInstance(account:)`` for one that is gone.
+    public func editablePost(
+        statusID: String,
+        statusURL: URL?,
+        as account: Actor,
+        isOwningAccount: Bool
+    ) async throws -> EditablePost {
+        let client = try await client(for: account)
+        let id = try await targetID(
+            statusID: statusID,
+            statusURL: statusURL,
+            on: client,
+            as: account,
+            isOwningAccount: isOwningAccount
+        )
+
+        do {
+            guard let status = try await client.status(id) else {
+                throw Failure.notFoundOnInstance(account: account.displayName)
+            }
+            guard status.poll == nil else { throw Failure.pollNotEditable }
+            let source = try await client.statusSource(id)
+
+            return EditablePost(
+                statusID: id.rawValue,
+                text: source.text,
+                spoilerText: source.spoilerText,
+                language: status.language,
+                isSensitive: status.sensitive,
+                mediaIDs: status.mediaAttachments.map(\.id)
+            )
+        } catch {
+            throw Self.failure(from: error, account: account.displayName)
+        }
+    }
+
+    /// Saves an edit to one of the account's own posts.
+    ///
+    /// Answers with nothing; the caller fetches the post again through the same path a refresh
+    /// uses, so the row is written exactly as any other update to it would be.
+    public func edit(_ edit: Edit, of post: EditablePost, as account: Actor) async throws {
+        let client = try await client(for: account)
+        do {
+            _ = try await client.editStatus(
+                MastodonStatusID(post.statusID),
+                text: edit.text,
+                spoilerText: edit.spoilerText,
+                sensitive: post.isSensitive,
+                language: edit.language ?? post.language,
+                mediaIDs: post.mediaIDs
             )
         } catch {
             throw Self.failure(from: error, account: account.displayName)

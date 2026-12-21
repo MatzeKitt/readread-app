@@ -398,6 +398,19 @@ public struct MastodonApplication: Decodable, Sendable {
     public let redirectUri: String?
 }
 
+/// Response of `GET /api/v1/statuses/:id/source`: a post as its author typed it.
+public struct MastodonStatusSource: Codable, Sendable, Equatable {
+    public let id: String
+    public let text: String
+    public let spoilerText: String
+
+    public init(id: String, text: String, spoilerText: String) {
+        self.id = id
+        self.text = text
+        self.spoilerText = spoilerText
+    }
+}
+
 /// Response of `POST /oauth/token`.
 public struct MastodonTokenResponse: Decodable, Sendable {
 

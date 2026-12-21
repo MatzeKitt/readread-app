@@ -184,6 +184,9 @@ public struct RootView: View {
         .sheet(item: $composer.replyDraft) { draft in
             ReplyComposerSheet(draft: draft)
         }
+        .sheet(item: $composer.editDraft) { draft in
+            EditPostSheet(draft: draft)
+        }
         .sheet(item: $composer.subscriptionDraft) { draft in
             ReplySubscriptionSheet(draft: draft)
         }

@@ -23,11 +23,12 @@ struct ReplyComposerSheet: View {
 
     @State private var actingAccountID: UUID?
     @State private var text = ""
-    /// Where the cursor is in `text`, so Shift-Return can break the line there and not at the end.
-    @State private var selection: TextSelection?
     @State private var spoilerText = ""
     @State private var showsContentWarning = false
     @State private var visibility: MastodonVisibility = .private
+
+    /// What the reply is marked as written in. Nil leaves it to the instance.
+    @State private var language: String?
     @State private var isSending = false
 
     /// Set once, when the composer opens, so switching accounts does not wipe what has been typed.
@@ -53,49 +54,13 @@ struct ReplyComposerSheet: View {
                     }
                 }
 
-                Section {
-                    if showsContentWarning {
-                        TextField("Content warning", text: $spoilerText)
-                    }
-
-                    // A grouped form on the Mac lays a field out as a settings row: its label on
-                    // the left, its text pushed to the trailing edge. That suits a short value, not
-                    // a paragraph, so the label sits above and the text starts where it is read
-                    // from.
-                    VStack(alignment: .leading, spacing: 6) {
-                        // Only for the eye: the field carries the same label for VoiceOver, which
-                        // would otherwise read it twice. Its own key, because German names the
-                        // thing being written ("Antwort") where the button and the title name the
-                        // act ("Antworten").
-                        Text(Self.fieldLabel)
-                            .accessibilityHidden(true)
-
-                        // `axis: .vertical` rather than a `TextEditor`: inside a `Form` a
-                        // `TextEditor` brings its own scroll view and its own inset, which reads as
-                        // a box dropped into the sheet. A vertical field grows with the text and
-                        // is still a field.
-                        TextField(
-                            Self.fieldLabel,
-                            text: $text,
-                            selection: $selection,
-                            prompt: Text("Write a reply…"),
-                            axis: .vertical
-                        )
-                        .lineLimit(6...16)
-                        .labelsHidden()
-                        .multilineTextAlignment(.leading)
-                        // Shift-Return is where a new line is expected, from every other chat and
-                        // compose box. The field itself only knows Option-Return for that, and a
-                        // plain Return still ends editing as before.
-                        .onKeyPress(.return, phases: .down) { press in
-                            guard press.modifiers == .shift else { return .ignored }
-                            insertNewline()
-                            return .handled
-                        }
-                    }
-                } footer: {
-                    footer
-                }
+                ComposerTextSection(
+                    label: Self.fieldLabel,
+                    prompt: "Write a reply…",
+                    text: $text,
+                    spoilerText: $spoilerText,
+                    showsContentWarning: $showsContentWarning
+                )
 
                 Section {
                     Picker("Visibility", selection: $visibility) {
@@ -103,6 +68,8 @@ struct ReplyComposerSheet: View {
                             Text(Self.name(of: option)).tag(option)
                         }
                     }
+
+                    ComposerLanguagePicker(selection: $language, suggested: [draft.parentLanguage])
                 } footer: {
                     // Only when there is something to explain. A reply to a public post can be
                     // anything, and saying so would be noise on the common case.
@@ -134,6 +101,8 @@ struct ReplyComposerSheet: View {
             visibility = MastodonVisibility.defaultForReply(to: draft.parentVisibility)
             text = prefix(excluding: candidates.first)
             showsContentWarning = false
+            // A reply is most often written in the language of the post it answers.
+            language = draft.parentLanguage
         }
         // Not on the account itself, because re-addressing the reply would have to rewrite text the
         // reader may have edited. Only the mentions at the very front are replaced, and only while
@@ -161,32 +130,6 @@ struct ReplyComposerSheet: View {
         }
     }
 
-    @ViewBuilder
-    private var footer: some View {
-        HStack {
-            Button(showsContentWarning ? "Remove Content Warning" : "Add Content Warning") {
-                withAnimation {
-                    showsContentWarning.toggle()
-                    if !showsContentWarning { spoilerText = "" }
-                }
-            }
-            .font(.footnote)
-
-            Spacer()
-
-            Text("\(remaining)")
-                .monospacedDigit()
-                // Only coloured once it is a problem. A counter that is always tinted is a counter
-                // nobody reads by the time it matters.
-                .foregroundStyle(remaining < 0 ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
-                .accessibilityLabel(
-                    remaining < 0
-                        ? Text("^[\(-remaining) character](inflect: true) over the limit")
-                        : Text("^[\(remaining) character](inflect: true) left")
-                )
-        }
-    }
-
     // MARK: - State
 
     /// The Mastodon accounts that could post this, the post's own first.
@@ -206,14 +149,6 @@ struct ReplyComposerSheet: View {
 
     private var allowedVisibilities: [MastodonVisibility] {
         MastodonVisibility.allowedForReply(to: draft.parentVisibility)
-    }
-
-    /// How much room is left, by the instance's counting rules — see ``MastodonPostLength``.
-    private var remaining: Int {
-        MastodonPostLength.defaultLimit - MastodonPostLength.count(
-            text: text,
-            spoilerText: showsContentWarning ? spoilerText : ""
-        )
     }
 
     /// Whether there is a reply to send.
@@ -253,23 +188,6 @@ struct ReplyComposerSheet: View {
         text = prefix(excluding: actingAccount)
     }
 
-    /// Breaks the line at the cursor, replacing whatever is selected, as typing would.
-    ///
-    /// Without a usable selection — none reported yet, several ranges, or indices that no longer
-    /// belong to the text — the line break goes at the end, which is where the cursor almost always
-    /// is while a reply is being written.
-    private func insertNewline() {
-        var range = text.endIndex..<text.endIndex
-        if case .selection(let selected) = selection?.indices,
-           selected.lowerBound >= text.startIndex, selected.upperBound <= text.endIndex {
-            range = selected
-        }
-        let offset = text.distance(from: text.startIndex, to: range.lowerBound)
-        text.replaceSubrange(range, with: "\n")
-        let cursor = text.index(text.startIndex, offsetBy: offset + 1)
-        selection = TextSelection(insertionPoint: cursor)
-    }
-
     /// `user@host`, as Mastodon writes it in `acct` for a remote account.
     ///
     /// Built from the record because that is all this app stores about its own accounts: the
@@ -283,6 +201,8 @@ struct ReplyComposerSheet: View {
         return host.isEmpty ? username : "\(username)@\(host)"
     }
 
+    /// Its own key, because German names the thing being written ("Antwort") where the button and
+    /// the title name the act ("Antworten").
     private static let fieldLabel = LocalizedStringResource("Reply (field label)", defaultValue: "Reply")
 
     private static func name(of visibility: MastodonVisibility) -> LocalizedStringKey {
@@ -302,6 +222,7 @@ struct ReplyComposerSheet: View {
             text: text.trimmingCharacters(in: .whitespacesAndNewlines),
             spoilerText: showsContentWarning ? spoilerText : "",
             visibility: visibility,
+            language: language,
             // The draft's, not a fresh one — see `StatusComposer.ReplyDraft.idempotencyKey`. A
             // reader who presses Reply, sees a timeout, and presses it again is sending the same
             // draft, and the instance is what makes sure that is one post rather than two.

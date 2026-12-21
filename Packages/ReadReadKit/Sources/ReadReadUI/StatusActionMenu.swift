@@ -25,7 +25,9 @@ enum StatusActionSymbol {
     /// person, not the alerts about them.
     static let mute = "speaker.slash"
 
-    static let all = [favourite, favourited, boost, reply, mute]
+    static let edit = "pencil"
+
+    static let all = [favourite, favourited, boost, reply, mute, edit]
 }
 
 /// Like and Boost, for a Mastodon post.
@@ -105,6 +107,18 @@ struct StatusActionMenu: View {
             // something to leave sitting as a bare icon in the reading pane's toolbar, one slip
             // away from Like — and the reader asked for it on the list, which is where a person
             // decides they have had enough of somebody.
+            // In the toolbar as well as the menu, because the reading pane is where a reader looks at
+            // what they wrote.
+            if let author = Self.editingAuthor(of: item, among: accounts) {
+                Button("Edit…", systemImage: StatusActionSymbol.edit) {
+                    guard composer?.edit(item, as: author) == true else {
+                        services.reportUnusableStatus()
+                        return
+                    }
+                }
+                .modifier(ActionPresentation(placement: placement, title: "Edit"))
+            }
+
             if placement == .contextMenu {
                 // Here and not in the toolbar: in the reading pane the author's name is itself the
                 // way to the profile, and a second button for it would be a duplicate.
@@ -115,16 +129,36 @@ struct StatusActionMenu: View {
                     }
                 }
 
-                Divider()
+                // Not on the reader's own posts: an account cannot mute itself.
+                if ownAuthor == nil {
+                    Divider()
 
-                Button("Mute \(handle)", systemImage: StatusActionSymbol.mute, role: .destructive) {
-                    guard composer?.confirmMute(of: item) == true else {
-                        services.reportUnusableStatus()
-                        return
+                    Button("Mute \(handle)", systemImage: StatusActionSymbol.mute, role: .destructive) {
+                        guard composer?.confirmMute(of: item) == true else {
+                            services.reportUnusableStatus()
+                            return
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// The reader's account that wrote the post, whichever account's timeline it arrived in.
+    private var ownAuthor: StatusInteractions.Actor? {
+        StatusInteractions.author(ofPostBy: item.authorHandle, arrivedIn: item.accountID, among: accounts)
+    }
+
+    /// The account to edit a post as, or nil when the post cannot be edited here: it is not the
+    /// reader's own, or it has a poll, which an edit would delete or restart — see
+    /// `MastodonClient.editStatus`.
+    ///
+    /// The poll is asked through ``CachedItem/poll``, not `pollID`. A post examined and found to
+    /// have no poll stores an empty `pollID`, not nil, so testing the column for nil took every
+    /// such post for one with a poll and hid Edit on all of them.
+    static func editingAuthor(of item: CachedItem, among accounts: [StatusInteractions.Actor]) -> StatusInteractions.Actor? {
+        guard item.kind == .status, item.poll == nil else { return nil }
+        return StatusInteractions.author(ofPostBy: item.authorHandle, arrivedIn: item.accountID, among: accounts)
     }
 
     /// The author's `@user@host`, or a plain word when the row never recorded one.
@@ -240,7 +274,8 @@ extension StatusInteractions.Actor {
                 StatusInteractions.Actor(
                     id: $0.id,
                     displayName: $0.displayName,
-                    serverURLString: $0.serverURLString
+                    serverURLString: $0.serverURLString,
+                    username: $0.username
                 )
             }
     }

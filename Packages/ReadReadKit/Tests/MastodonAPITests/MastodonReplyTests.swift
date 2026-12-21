@@ -142,6 +142,121 @@ struct MastodonReplyTests {
         }
     }
 
+    // MARK: - Language
+
+    @Test("A reply carries the language it was given")
+    func replySendsLanguage() async throws {
+        let transport = StubTransport(.json(statusJSON))
+        _ = try await makeClient(transport).postStatus(
+            "Genau.",
+            visibility: .public,
+            language: "de",
+            idempotencyKey: "k"
+        )
+
+        #expect((await transport.body(at: 0)).contains("language=de"))
+    }
+
+    /// Leaving it out is what hands the choice to the instance — the account's default, or its
+    /// guess — which is what *Automatic* means.
+    @Test("No language means no language field")
+    func noLanguageIsOmitted() async throws {
+        let transport = StubTransport(.json(statusJSON))
+        _ = try await makeClient(transport).postStatus("Hello.", visibility: .public, idempotencyKey: "k")
+
+        #expect(!(await transport.body(at: 0)).contains("language"))
+    }
+
+    // MARK: - Editing
+
+    @Test("A post's source is read from the documented path")
+    func sourceIsFetched() async throws {
+        let transport = StubTransport(.json(#"{"id":"777","text":"Hello @b, see https://x.example","spoiler_text":"CW"}"#))
+        let source = try await makeClient(transport).statusSource(MastodonStatusID("777"))
+
+        #expect(await transport.requests.first?.url?.path == "/api/v1/statuses/777/source")
+        #expect(source == MastodonStatusSource(id: "777", text: "Hello @b, see https://x.example", spoilerText: "CW"))
+    }
+
+    @Test("An edit replaces the post with PUT, at the post's own path")
+    func editUsesPut() async throws {
+        let transport = StubTransport(.json(statusJSON))
+        _ = try await makeClient(transport).editStatus(
+            MastodonStatusID("777"),
+            text: "Hello again.",
+            spoilerText: "",
+            sensitive: false,
+            language: "en",
+            mediaIDs: []
+        )
+
+        let request = try #require(await transport.requests.first)
+        #expect(request.httpMethod == "PUT")
+        #expect(request.url?.path == "/api/v1/statuses/777")
+        let body = await transport.body(at: 0)
+        #expect(body.contains("status=Hello%20again."))
+        #expect(body.contains("language=en"))
+    }
+
+    /// Mastodon takes an edit as the post's whole new state. Leaving `media_ids` out deletes the
+    /// pictures; sending them in another order reorders them.
+    @Test("An edit sends the post's attachments back, in their order")
+    func editKeepsMedia() async throws {
+        let transport = StubTransport(.json(statusJSON))
+        _ = try await makeClient(transport).editStatus(
+            MastodonStatusID("777"),
+            text: "Pictures.",
+            spoilerText: "",
+            sensitive: false,
+            language: nil,
+            mediaIDs: ["30", "10", "20"]
+        )
+
+        let body = await transport.body(at: 0)
+        #expect(body.hasSuffix("media_ids%5B%5D=30&media_ids%5B%5D=10&media_ids%5B%5D=20"))
+        #expect(!body.contains("language"))
+    }
+
+    /// Unlike a new post, an empty warning is sent: it is how an edit takes a warning away, and
+    /// leaving it out would take it away too.
+    @Test("An edit always sends the content warning, even an empty one")
+    func editSendsEmptyWarning() async throws {
+        let transport = StubTransport(.json(statusJSON))
+        _ = try await makeClient(transport).editStatus(
+            MastodonStatusID("777"), text: "x", spoilerText: "  ", sensitive: false, language: nil, mediaIDs: []
+        )
+
+        #expect((await transport.body(at: 0)).contains("spoiler_text=&"))
+    }
+
+    /// The form value `false` reaches Mastodon as a string, which it counts as set, and would then
+    /// clear the flag that a content warning implies.
+    @Test("Sensitive is sent only when it is true", arguments: [true, false])
+    func editSendsSensitiveOnlyWhenTrue(_ sensitive: Bool) async throws {
+        let transport = StubTransport(.json(statusJSON))
+        _ = try await makeClient(transport).editStatus(
+            MastodonStatusID("777"), text: "x", spoilerText: "", sensitive: sensitive, language: nil, mediaIDs: []
+        )
+
+        #expect((await transport.body(at: 0)).contains("sensitive=true") == sensitive)
+        #expect(!(await transport.body(at: 0)).contains("sensitive=false"))
+    }
+
+    @Test("A refused edit is reported as refused")
+    func refusedEdit() async throws {
+        do {
+            _ = try await makeClient(StubTransport(.status(422))).editStatus(
+                MastodonStatusID("777"), text: "x", spoilerText: "", sensitive: false, language: nil, mediaIDs: []
+            )
+            Issue.record("Expected the edit to be refused")
+        } catch let error as MastodonError {
+            guard case .rejected = error else {
+                Issue.record("Expected .rejected, got \(error)")
+                return
+            }
+        }
+    }
+
     // MARK: - Muting
 
     @Test("Muting posts to the documented path")
