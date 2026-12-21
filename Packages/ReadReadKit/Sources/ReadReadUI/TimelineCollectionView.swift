@@ -55,6 +55,7 @@ struct TimelineCollection: UIViewRepresentable {
 
         private var rowContent: ((CachedItem, Bool, Int) -> AnyView)?
         private var environment = EnvironmentValues()
+        private var appearance: RowAppearance?
         private var contentVersion: Int?
         private var selection: Binding<String?>?
 
@@ -115,11 +116,34 @@ struct TimelineCollection: UIViewRepresentable {
             refreshAction = environment.refresh
             installRefreshControlIfNeeded()
 
-            if let previous = contentVersion, previous != representable.contentVersion {
+            let newAppearance = RowAppearance(environment)
+            let appearanceChanged = appearance.map { $0 != newAppearance } ?? false
+            appearance = newAppearance
+            let contentChanged = contentVersion.map { $0 != representable.contentVersion } ?? false
+            contentVersion = representable.contentVersion
+
+            if appearanceChanged {
+                // Covers the visible rows as well, so a change to both needs only this.
+                reconfigureAllRows()
+            } else if contentChanged {
                 reconfigureVisibleRows()
             }
-            contentVersion = representable.contentVersion
             syncSelection()
+        }
+
+        /// Reconfigures every cell the collection view holds, for the environment it has now.
+        ///
+        /// Every item rather than the visible ones: cells prefetched for rows just off screen were
+        /// configured with the old appearance too, and would scroll in drawn for it. Reconfiguring
+        /// an item without a cell costs nothing, so this touches only the cells that exist.
+        private func reconfigureAllRows() {
+            guard let dataSource, hasShownSnapshot else { return }
+            var rows = dataSource.snapshot()
+            guard !rows.itemIdentifiers.isEmpty else { return }
+            rows.reconfigureItems(rows.itemIdentifiers)
+            UIView.performWithoutAnimation {
+                dataSource.apply(rows, animatingDifferences: false)
+            }
         }
 
         // MARK: Cells

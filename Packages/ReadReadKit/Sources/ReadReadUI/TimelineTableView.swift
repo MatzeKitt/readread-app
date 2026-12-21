@@ -89,6 +89,7 @@ struct TimelineTable: NSViewRepresentable {
 
         private var rowContent: ((CachedItem, Bool, Int) -> AnyView)?
         private var environment = EnvironmentValues()
+        private var appearance: RowAppearance?
         private var contentVersion: Int?
         private var selection: Binding<String?>?
 
@@ -181,12 +182,31 @@ struct TimelineTable: NSViewRepresentable {
             self.environment = environment
             selection = representable.$selectedItemID
 
+            let newAppearance = RowAppearance(environment)
+            let appearanceChanged = appearance.map { $0 != newAppearance } ?? false
+            appearance = newAppearance
+            if appearanceChanged {
+                redrawAllRows()
+            }
+
             let changed = contentVersion.map { $0 != representable.contentVersion } ?? false
             contentVersion = representable.contentVersion
             if changed {
                 reconfigureVisibleRows()
             }
             syncSelection()
+        }
+
+        /// Rebuilds every row the table holds a view for, for the environment it has now.
+        ///
+        /// Every one rather than the visible ones: the table keeps views for rows just outside the
+        /// visible rect too, and those would scroll in still drawn for the old appearance. Their
+        /// heights stay, because nothing in ``RowAppearance`` changes a row's size.
+        private func redrawAllRows() {
+            guard let tableView else { return }
+            var rows = IndexSet()
+            tableView.enumerateAvailableRowViews { _, row in rows.insert(row) }
+            refresh(rows: rows)
         }
 
         // MARK: Rows
