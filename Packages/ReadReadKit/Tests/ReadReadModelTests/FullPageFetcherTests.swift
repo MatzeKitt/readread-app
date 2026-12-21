@@ -69,6 +69,15 @@ struct FullPageFetcherTests {
         #expect(request.httpShouldHandleCookies == false)
     }
 
+    @Test("The page is fetched without the feed's tracking parameters")
+    func requestDropsTrackingParameters() async throws {
+        let transport = StubTransport(html(articlePage))
+        let tagged = URL(string: "https://example.com/posts/widgets?utm_source=rss&page=2&fbclid=abc")!
+        _ = try await FullPageFetcher(transport: transport).fetch(tagged)
+
+        #expect(await transport.urls == ["https://example.com/posts/widgets?page=2"])
+    }
+
     @Test("Something that is not a web page is rejected before it is parsed")
     func rejectsNonMarkup() async throws {
         let transport = StubTransport(html("%PDF-1.4", contentType: "application/pdf"))

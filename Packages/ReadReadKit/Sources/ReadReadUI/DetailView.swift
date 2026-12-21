@@ -1,4 +1,5 @@
 import ReadReadModel
+import ReadReadSupport
 import ReadReadSync
 import SwiftData
 import SwiftUI
@@ -118,7 +119,9 @@ struct DetailView: View {
     private func itemActions(_ selection: Selection?) -> some ToolbarContent {
         ToolbarItemGroup {
             if let url = selection?.url {
-                ShareLink(item: url)
+                // Shared without its tracking parameters, like a copied link. See
+                // `TrackingParameters`.
+                ShareLink(item: TrackingParameters.removing(from: url))
                     // Its own title comes from the system and is already localised; the tooltip is
                     // ours and so needs a string of its own.
                     .toolbarButtonHelp("Share")
