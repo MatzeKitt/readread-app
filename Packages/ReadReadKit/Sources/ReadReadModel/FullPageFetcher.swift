@@ -73,7 +73,9 @@ public struct FullPageFetcher: Sendable {
     /// are policy about *that*, not about extraction. A second copy would be free to drift, and
     /// the drift nobody would notice is the one that starts accumulating cookies.
     static func pageRequest(for url: URL, timeout: TimeInterval, accept: String = markupAccept) -> URLRequest {
-        var request = URLRequest(url: url, timeoutInterval: timeout)
+        // The campaign tags a feed puts on its links are for a visitor arriving from it, and this
+        // fetch is not one; sending them would count the reader as a click on every page load.
+        var request = URLRequest(url: TrackingParameters.removing(from: url), timeoutInterval: timeout)
         request.setValue(accept, forHTTPHeaderField: "Accept")
         // Honest about what it is. Impersonating a browser would get past more blocks, but this
         // reader should be identifiable to the servers it fetches from.

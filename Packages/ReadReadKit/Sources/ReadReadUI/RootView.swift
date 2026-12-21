@@ -225,7 +225,11 @@ public struct RootView: View {
         // Mastodon post, an author's address in an article — so overriding it is the only seam
         // that catches those as well. Wiring each button individually would have caught the
         // buttons and quietly missed every link in the content, which is most of them.
+        //
+        // It is also the one place tracking parameters come off a link that is opened, for the same
+        // reason: most links are in the content. See `TrackingParameters`.
         .environment(\.openURL, OpenURLAction { url in
+            let url = TrackingParameters.removing(from: url)
             switch LinkPolicy.destination(
                 for: url,
                 opensInApp: settings.reading.opensLinksInApp
@@ -234,7 +238,8 @@ public struct RootView: View {
                 browser.open(url)
                 return .handled
             case .system:
-                return .systemAction
+                // With the cleaned URL. A bare `.systemAction` would open the one that was tapped.
+                return .systemAction(url)
             }
         })
         .refreshable {

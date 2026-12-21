@@ -1,4 +1,5 @@
 import Foundation
+import ReadReadSupport
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -22,8 +23,11 @@ enum LinkActions {
     /// for text and would find it empty. Written as text alone it loses its type, so a field that
     /// expects a link stops recognising one.
     ///
+    /// Without its tracking parameters, like every link that leaves the app; see
+    /// `TrackingParameters`.
     @MainActor
     static func copy(_ url: URL) {
+        let url = TrackingParameters.removing(from: url)
         #if os(macOS)
         copy(url, to: .general)
         #else
@@ -77,6 +81,9 @@ enum LinkActions {
     @MainActor
     static func openForShortcut(_ url: URL, otherwise openURL: OpenURLAction) {
         #if os(macOS)
+        // Cleaned here because this route skips the window's `openURL`, which is where every other
+        // opened link loses its tracking parameters. See `TrackingParameters`.
+        let url = TrackingParameters.removing(from: url)
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = false
         NSWorkspace.shared.open(url, configuration: configuration)
