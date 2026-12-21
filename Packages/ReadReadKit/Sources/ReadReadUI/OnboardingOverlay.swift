@@ -73,10 +73,7 @@ struct OnboardingOverlay: View {
         private var content: some View {
             VStack(spacing: 24) {
                 VStack(spacing: 12) {
-                    Image(systemName: "newspaper")
-                        .font(.system(size: 48))
-                        .foregroundStyle(.tint)
-                        .accessibilityHidden(true)
+                    AppIconImage()
 
                     Text("Welcome to ReadRead")
                         .font(.largeTitle.bold())
@@ -127,6 +124,31 @@ struct OnboardingOverlay: View {
                 }
             }
         }
+    }
+}
+
+/// The app's own icon, at the top of the onboarding card.
+///
+/// An image in the app's asset catalog rather than the installed icon read back at runtime. iOS only
+/// puts a 120-pixel rendering of the icon in the bundle, which is soft at this size on any display,
+/// and an Icon Composer icon is not reachable by name at all. The artwork is `Design/AppIcon`'s,
+/// cut to the rounded square iOS gives the icon on the home screen, on the Mac as well, so the
+/// card looks the same on both.
+private struct AppIconImage: View {
+
+    /// Scaled with the text around it, so the largest text sizes do not leave it looking small.
+    @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 96
+
+    var body: some View {
+        Image("ReadReadIcon", bundle: .main)
+            .resizable()
+            .interpolation(.high)
+            .frame(width: size, height: size)
+            // The proportion iOS uses for its icon shape.
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.2237, style: .continuous))
+            .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
+            // Decoration: the title under it already says which app this is.
+            .accessibilityHidden(true)
     }
 }
 
