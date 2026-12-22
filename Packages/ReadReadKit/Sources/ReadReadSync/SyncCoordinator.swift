@@ -48,19 +48,22 @@ public struct SyncOutcome: Sendable, Equatable {
     }
 }
 
-/// Runs sync: pull, then push.
+/// Runs sync: pull, then push, with whichever provider it was last told to use.
 ///
 /// An actor holding one in-flight task, so a timer tick during a manual sync joins the running run
 /// instead of starting a second one. Two concurrent runs would both drain the same outbox and push
 /// the same records twice.
 public actor SyncCoordinator {
 
-    private let client: SyncClient
+    private var client: any SyncTransport
     private let store: SyncStore
 
     /// Maximum pages one run will pull, so a device returning after a long absence drains across
     /// several runs rather than holding a single request open indefinitely.
     private let maxPagesPerRun: Int
+
+    /// Whose positions a move to a new provider uploads.
+    private let deviceID: String
 
     /// Where an account removed by sync has its credentials forgotten.
     ///
@@ -72,15 +75,22 @@ public actor SyncCoordinator {
     private var inFlight: Task<SyncOutcome, any Error>?
 
     public init(
-        client: SyncClient,
+        client: any SyncTransport,
         store: SyncStore,
         maxPagesPerRun: Int = 20,
-        connections: AccountConnections = AccountConnections()
+        connections: AccountConnections = AccountConnections(),
+        deviceID: String = DeviceIdentity.current.id
     ) {
         self.client = client
         self.store = store
         self.maxPagesPerRun = maxPagesPerRun
         self.connections = connections
+        self.deviceID = deviceID
+    }
+
+    /// Chooses the provider for the runs that start from now on. One in progress keeps its own.
+    public func use(_ client: any SyncTransport) {
+        self.client = client
     }
 
     /// Runs a sync, joining one already in progress.
@@ -89,13 +99,29 @@ public actor SyncCoordinator {
             return try await inFlight.value
         }
 
-        let task = Task<SyncOutcome, any Error> { [client, store, maxPagesPerRun, connections] in
-            try await Self.run(
-                client: client,
-                store: store,
-                maxPages: maxPagesPerRun,
-                connections: connections
-            )
+        let task = Task<SyncOutcome, any Error> { [client, store, maxPagesPerRun, connections, deviceID] in
+            func run() async throws -> SyncOutcome {
+                try await Self.run(
+                    client: client,
+                    store: store,
+                    maxPages: maxPagesPerRun,
+                    connections: connections,
+                    deviceID: deviceID
+                )
+            }
+
+            do {
+                return try await run()
+            } catch SyncError.cursorExpired {
+                // Nothing here needs the reader: starting over merges what the provider has with
+                // what is on this device. Once, so a provider that keeps saying it cannot loop.
+                try await store.forgetProvider()
+                return try await run()
+            } catch SyncError.iCloud(.dataDeleted) {
+                // Ready to upload everything again, should the reader turn sync back on.
+                try await store.forgetProvider()
+                throw SyncError.iCloud(.dataDeleted)
+            }
         }
         inFlight = task
         defer { inFlight = nil }
@@ -115,24 +141,37 @@ public actor SyncCoordinator {
     /// seen. It also means a conflicting remote change is visible to the user before their own
     /// edit overwrites it.
     private static func run(
-        client: SyncClient,
+        client: any SyncTransport,
         store: SyncStore,
         maxPages: Int,
-        connections: AccountConnections
+        connections: AccountConnections,
+        deviceID: String
     ) async throws -> SyncOutcome {
         var outcome = SyncOutcome()
 
+        let identity = try await client.identity()
+        let isFirstRun = try await store.prepare(for: identity)
+        var remote: [String: SyncStore.RemoteRecord] = [:]
+
         // MARK: Pull
-        var cursor = try await store.pullCursor()
+        var cursor = try await store.cursor()
         var isComplete = false
 
-        for _ in 0..<maxPages {
+        // A first run has no page limit: it has to see everything the provider holds to know what
+        // is missing there, and starts from the beginning again if it does not get to the end.
+        for _ in 0..<(isFirstRun ? Int.max : maxPages) {
             try Task.checkCancellation()
 
-            let page = try await client.pull(since: cursor)
+            let page = try await client.pull(after: cursor)
             outcome.pagesPulled += 1
             outcome.pulledRecords += page.records.count
-            let result = try await store.applyReportingCollections(page)
+            if isFirstRun {
+                for record in page.records {
+                    let key = PendingChange.key(collection: record.collection, recordID: record.id)
+                    remote[key] = SyncStore.RemoteRecord(record)
+                }
+            }
+            let result = try await store.applyReportingCollections(page, isFirstRun: isFirstRun)
             outcome.appliedRecords += result.applied
             outcome.changedCollections.formUnion(result.collections)
             outcome.removedAccountIDs.formUnion(result.removedAccountIDs)
@@ -146,8 +185,8 @@ public actor SyncCoordinator {
             }
 
             // Read the cursor back from the store rather than trusting the page: `apply` advances
-            // it monotonically, so this cannot go backwards even if a server replied oddly.
-            let advanced = try await store.pullCursor()
+            // a revision monotonically, so it cannot go backwards even if a server replied oddly.
+            let advanced = try await store.cursor()
 
             if !page.hasMore {
                 isComplete = true
@@ -155,7 +194,7 @@ public actor SyncCoordinator {
             }
             // A page that claims more but does not move the cursor would loop forever. Stopping is
             // the safe response: the next run retries from the same place.
-            guard advanced > cursor else {
+            guard advanced != cursor else {
                 isComplete = false
                 break
             }
@@ -169,6 +208,10 @@ public actor SyncCoordinator {
         // last week says nothing about today.
         if let skew = await client.lastClockSkew {
             try? await store.recordClockSkew(skew)
+        }
+
+        if isFirstRun, isComplete {
+            try await store.adopt(identity, remote: remote, deviceID: deviceID)
         }
 
         // MARK: Push
@@ -199,7 +242,7 @@ public actor SyncCoordinator {
     ///
     /// - Returns: How many records left the device.
     @discardableResult
-    private static func push(client: SyncClient, store: SyncStore) async throws -> Int {
+    private static func push(client: any SyncTransport, store: SyncStore) async throws -> Int {
         let pending = try await store.pendingPushRecords()
         guard !pending.isEmpty else { return 0 }
 
@@ -213,7 +256,7 @@ public actor SyncCoordinator {
 
         for batch in batches {
             do {
-                _ = try await client.push(batch)
+                try await client.store(batch)
                 try await store.clearPending(batch)
                 pushed += batch.count
             } catch let error as SyncError {
@@ -225,7 +268,13 @@ public actor SyncCoordinator {
                     rejection = rejection ?? error
                     continue
                 }
+                // Kept however often it fails. A full iCloud storage can stay full for weeks, and
+                // the changes made in that time still have to arrive once there is room.
+                if case .iCloud = error { throw error }
                 try await store.failPending(batch, permanent: false)
+                throw error
+            } catch let error as CancellationError {
+                // Cut off, not refused, so it does not count against the records.
                 throw error
             } catch {
                 try await store.failPending(batch, permanent: false)

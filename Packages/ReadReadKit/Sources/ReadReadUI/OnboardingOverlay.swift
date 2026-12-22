@@ -112,7 +112,7 @@ struct OnboardingOverlay: View {
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    Text("Connect your sync server and your account list follows. Passwords and access tokens stay on the device they were entered on, so you sign in to each account again here, under Settings › Accounts.")
+                    Text("Set up sync with iCloud or your own server and your account list follows. Passwords and access tokens stay on the device they were entered on, so you sign in to each account again here, under Settings › Accounts.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -152,7 +152,7 @@ private struct AppIconImage: View {
     }
 }
 
-/// The sync endpoint, on its own, for a device that has no account yet.
+/// The sync settings, on their own, for a device that has no account yet.
 ///
 /// The same section the Accounts settings show, so there is one place that saves and tests the
 /// endpoint. Only Done, no Cancel: every field saves as it is submitted, which is how the section

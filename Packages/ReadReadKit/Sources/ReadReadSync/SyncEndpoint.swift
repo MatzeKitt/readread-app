@@ -1,7 +1,7 @@
 import Foundation
 import ReadReadSupport
 
-/// Where the position-sync service lives, and whether to use it.
+/// Which provider to sync with, where the self-hosted one lives, and whether to sync at all.
 ///
 /// The **token is not in here.** It lives in the Keychain, and this struct is a plain `UserDefaults`
 /// blob — putting a bearer token in `UserDefaults` would write it to a world-readable plist inside
@@ -19,9 +19,22 @@ public struct SyncEndpointSettings: Sendable, Equatable, Codable {
     /// or the server is down — without losing the address and having to re-enter the token.
     public var isEnabled: Bool
 
-    public init(urlString: String = "", isEnabled: Bool = true) {
+    /// The server unless the reader picks iCloud. Nothing is uploaded to an account nobody was
+    /// asked about, and a server without an address is the same as no sync.
+    public var provider: SyncProvider
+
+    public init(urlString: String = "", isEnabled: Bool = true, provider: SyncProvider = .server) {
         self.urlString = urlString
         self.isEnabled = isEnabled
+        self.provider = provider
+    }
+
+    /// Written out for `provider`, which settings saved before iCloud was an option do not have.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        urlString = try container.decode(String.self, forKey: .urlString)
+        isEnabled = try container.decode(Bool.self, forKey: .isEnabled)
+        provider = try container.decodeIfPresent(SyncProvider.self, forKey: .provider) ?? .server
     }
 
     public static let `default` = SyncEndpointSettings()
@@ -42,6 +55,12 @@ public struct SyncEndpointSettings: Sendable, Equatable, Codable {
     public var isConfigured: Bool { url != nil }
 }
 
+/// What a sync run talks to.
+public enum SyncDestination: Sendable, Equatable {
+    case server(SyncConfiguration)
+    case iCloud
+}
+
 /// Reads and writes the sync endpoint's address and token.
 ///
 /// The address is a preference; the token is a credential. They are stored apart for that reason
@@ -60,10 +79,16 @@ public struct SyncEndpoint: @unchecked Sendable {
 
     private let defaults: UserDefaults
     private let keychain: KeychainStore
+    private let supportsICloud: Bool
 
-    public init(defaults: UserDefaults = .standard, keychain: KeychainStore = KeychainStore()) {
+    public init(
+        defaults: UserDefaults = .standard,
+        keychain: KeychainStore = KeychainStore(),
+        supportsICloud: Bool = ICloudAccess.isSupported
+    ) {
         self.defaults = defaults
         self.keychain = keychain
+        self.supportsICloud = supportsICloud
     }
 
     public func loadSettings() -> SyncEndpointSettings {
@@ -138,6 +163,10 @@ public struct SyncEndpoint: @unchecked Sendable {
         await offMainActor { configuration() }
     }
 
+    public func destination() async -> SyncDestination? {
+        await offMainActor { destination() }
+    }
+
     /// Runs a blocking Keychain call off whatever actor the caller is on.
     ///
     /// Two overloads rather than one `rethrows`: a detached task's `value` is always throwing (it
@@ -157,8 +186,18 @@ public struct SyncEndpoint: @unchecked Sendable {
 
     public func configuration() -> SyncConfiguration? {
         let settings = loadSettings()
-        guard settings.isEnabled, let url = settings.url else { return nil }
+        guard settings.isEnabled, settings.provider == .server, let url = settings.url else { return nil }
         guard let token = (try? token()) ?? nil else { return nil }
         return SyncConfiguration(baseURL: url, token: token)
+    }
+
+    /// What to sync with, or `nil` when sync is off, not fully set up, or set to iCloud in a build
+    /// that cannot use it.
+    public func destination() -> SyncDestination? {
+        let settings = loadSettings()
+        switch settings.provider {
+        case .server: return configuration().map(SyncDestination.server)
+        case .iCloud: return settings.isEnabled && supportsICloud ? .iCloud : nil
+        }
     }
 }

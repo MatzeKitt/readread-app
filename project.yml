@@ -126,7 +126,9 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/Resources/ReadRead.entitlements
         # The Mac adds Sparkle's mach-lookup exceptions, which are temporary-exception entitlements
         # no iOS provisioning profile would carry.
-        CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: App/Resources/ReadRead-macOS.entitlements
+        # Which of the Mac's two files is `Config/Signing.xcconfig`'s decision, as the one with iCloud
+        # needs a provisioning profile.
+        CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: App/Resources/$(MAC_ENTITLEMENTS).entitlements
         # XcodeGen presets the iOS runpath, `@executable_path/Frameworks`, for both platforms. On
         # the Mac that is `Contents/MacOS/Frameworks`, so the first embedded framework, Sparkle,
         # was not found and the app aborted at launch.

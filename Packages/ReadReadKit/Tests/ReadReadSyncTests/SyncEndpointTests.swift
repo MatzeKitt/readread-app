@@ -112,6 +112,42 @@ struct SyncEndpointTests {
         #expect(endpoint.loadSettings().urlString == "https://sync.example.com")
     }
 
+    @Test("Settings saved before iCloud was an option still load, with the server")
+    func settingsWithoutProvider() {
+        let defaults = makeDefaults()
+        defaults.set(
+            Data(#"{"urlString":"https://sync.example.com","isEnabled":true}"#.utf8),
+            forKey: "media.kitt.readread.syncEndpoint"
+        )
+
+        let settings = SyncEndpoint(defaults: defaults).loadSettings()
+        #expect(settings.urlString == "https://sync.example.com")
+        #expect(settings.provider == .server)
+    }
+
+    @Test("iCloud needs no address, but the switch on and a build that supports it")
+    func iCloudDestination() throws {
+        let defaults = makeDefaults()
+        let keychain = KeychainStore(service: service(), prefersDataProtectionKeychain: false)
+        let endpoint = SyncEndpoint(defaults: defaults, keychain: keychain, supportsICloud: true)
+        defer { try? endpoint.removeToken() }
+
+        endpoint.saveSettings(SyncEndpointSettings(provider: .iCloud))
+        #expect(endpoint.destination() == .iCloud)
+        // An ad-hoc signed Mac build, where touching CloudKit would end the process.
+        #expect(SyncEndpoint(defaults: defaults, keychain: keychain, supportsICloud: false).destination() == nil)
+
+        endpoint.saveSettings(SyncEndpointSettings(isEnabled: false, provider: .iCloud))
+        #expect(endpoint.destination() == nil)
+
+        // The server stays set up next to it, but is not contacted.
+        try endpoint.setToken("token")
+        endpoint.saveSettings(SyncEndpointSettings(urlString: "https://sync.example.com", provider: .iCloud))
+        #expect(endpoint.configuration() == nil)
+        endpoint.saveSettings(SyncEndpointSettings(urlString: "https://sync.example.com"))
+        #expect(endpoint.destination() != nil && endpoint.destination() != .iCloud)
+    }
+
     @Test("An empty token clears the stored one rather than storing nothing")
     func emptyTokenRemoves() throws {
         let endpoint = SyncEndpoint(defaults: makeDefaults(), keychain: KeychainStore(service: service(), prefersDataProtectionKeychain: false))

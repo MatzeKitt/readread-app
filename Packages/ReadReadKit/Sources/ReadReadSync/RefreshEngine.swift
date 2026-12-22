@@ -61,6 +61,11 @@ public actor RefreshEngine {
     private let container: ModelContainer
     private let connections: AccountConnections
     private let syncClient: SyncClient
+
+    /// Made on first use, because making one in a build without the iCloud entitlement ends the
+    /// process. See ``ICloudAccess/isSupported``.
+    private let makeCloudClient: @Sendable () -> any SyncTransport
+    private var cloudClient: (any SyncTransport)?
     private let syncCoordinator: SyncCoordinator
     private let badge: BadgePublisher
     private let endpoint: SyncEndpoint
@@ -102,6 +107,7 @@ public actor RefreshEngine {
         connections: AccountConnections = AccountConnections(),
         endpoint: SyncEndpoint = SyncEndpoint(),
         syncClient: SyncClient? = nil,
+        makeCloudClient: @escaping @Sendable () -> any SyncTransport = { CloudSyncClient() },
         badge: BadgePublisher,
         retention: RetentionPolicy = .default
     ) {
@@ -112,6 +118,7 @@ public actor RefreshEngine {
 
         let client = syncClient ?? SyncClient()
         self.syncClient = client
+        self.makeCloudClient = makeCloudClient
         syncCoordinator = SyncCoordinator(
             client: client,
             store: SyncStore(modelContainer: container)
@@ -139,9 +146,28 @@ public actor RefreshEngine {
         historyWindowDays = max(0, days)
     }
 
-    /// Re-reads the endpoint configuration, after it has been edited in Settings.
-    public func reloadSyncConfiguration() async {
-        await syncClient.configure(endpoint.configuration())
+    /// Re-reads which provider to sync with and how, after it has been edited in Settings.
+    ///
+    /// - Returns: Whether there is one to sync with.
+    @discardableResult
+    public func reloadSyncConfiguration() async -> Bool {
+        // Read off this actor: the server's configuration includes the bearer token from the
+        // Keychain, which can block until the user answers a SecurityAgent prompt.
+        switch await endpoint.destination() {
+        case .server(let configuration):
+            await syncClient.configure(configuration)
+            await syncCoordinator.use(syncClient)
+            return true
+        case .iCloud:
+            let client = cloudClient ?? makeCloudClient()
+            cloudClient = client
+            await syncCoordinator.use(client)
+            return true
+        case nil:
+            await syncClient.configure(nil)
+            await syncCoordinator.use(syncClient)
+            return false
+        }
     }
 
     /// The closure to hand `RefreshCoordinator`.
@@ -181,25 +207,28 @@ public actor RefreshEngine {
     /// Silent about failure, like the debounced push it stands in for: the records stay queued and
     /// go out on the next launch, which is exactly where they would have been anyway.
     public func pushPendingChanges() async {
-        // Read off this actor, as `runSync` does: building the configuration reads the bearer token
-        // from the Keychain.
-        let configuration = await endpoint.configuration()
-        await syncClient.configure(configuration)
-        guard configuration != nil else { return }
+        guard await reloadSyncConfiguration() else { return }
         _ = try? await syncCoordinator.pushPending()
     }
 
     private func runSync() async throws {
-        // Read once, and off this actor: building a configuration reads the bearer token from the
-        // Keychain, which can block until the user answers a SecurityAgent prompt.
-        let configuration = await endpoint.configuration()
-        await syncClient.configure(configuration)
-        guard configuration != nil else {
+        guard await reloadSyncConfiguration() else {
             // Not configured is not a failure. Throwing here would drive the coordinator's backoff
             // and fill the settings screen with errors for a feature the user has not set up.
             return
         }
-        let outcome = try await syncCoordinator.sync()
+        let outcome: SyncOutcome
+        do {
+            outcome = try await syncCoordinator.sync()
+        } catch SyncError.iCloud(.dataDeleted) {
+            // Deleting the app's data in the iCloud settings is a request not to have it there.
+            // Uploading it again on the next tick would ignore that, so sync stays off until the
+            // reader turns it back on.
+            var settings = endpoint.loadSettings()
+            settings.isEnabled = false
+            endpoint.saveSettings(settings)
+            throw SyncError.iCloud(.dataDeleted)
+        }
         try await applyPulledSideEffects(outcome)
     }
 
@@ -602,15 +631,15 @@ public actor RefreshEngine {
 
     // MARK: - Helpers
 
-    /// Whether this device has ever pulled from the sync endpoint.
+    /// Whether this device has ever pulled from its sync provider.
     ///
-    /// `true` when no endpoint is configured at all: there is then nothing to wait for, and a
+    /// `true` when no provider is set up at all: there is then nothing to wait for, and a
     /// single-device install that never seeded a marker would show its entire backlog as newer.
     private static func hasCompletedFirstPull(
         endpoint: SyncEndpoint,
         in context: ModelContext
     ) throws -> Bool {
-        guard endpoint.configuration() != nil else { return true }
+        guard endpoint.destination() != nil else { return true }
 
         var descriptor = FetchDescriptor<SyncState>(predicate: #Predicate { $0.id == "default" })
         descriptor.fetchLimit = 1

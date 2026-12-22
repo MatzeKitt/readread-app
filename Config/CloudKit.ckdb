@@ -1,0 +1,17 @@
+DEFINE SCHEMA
+
+    RECORD TYPE SyncRecord (
+        "___createTime" TIMESTAMP,
+        "___createdBy"  REFERENCE,
+        "___etag"       STRING,
+        "___modTime"    TIMESTAMP,
+        "___modifiedBy" REFERENCE,
+        "___recordID"   REFERENCE,
+        collection      STRING,
+        isDeletion      INT64,
+        payload         STRING,
+        syncID          STRING,
+        GRANT WRITE TO "_creator",
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_world"
+    );

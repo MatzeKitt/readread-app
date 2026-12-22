@@ -188,10 +188,20 @@ public struct KeychainStore: Sendable {
         try await Task.detached(priority: .userInitiated, operation: work).value
     }
 
+    /// Removes a secret from both keychains.
+    ///
+    /// Not through ``perform(purpose:key:_:)``, which stops at the first keychain that has the
+    /// item. A Mac that updated from a release without a provisioning profile can have a copy in
+    /// each, and a read would then find the old one where the new one was just removed.
     public func remove(for purpose: Purpose, key: String) throws {
-        let status = perform(purpose: purpose, key: key) { base in
-            SecItemDelete(base as CFDictionary)
+        if prefersDataProtectionKeychain {
+            let query = baseQuery(purpose: purpose, key: key, backend: .dataProtection)
+            let status = SecItemDelete(query as CFDictionary)
+            guard status == errSecSuccess || Self.shouldFallBack(from: status) else {
+                throw KeychainError.unexpectedStatus(status)
+            }
         }
+        let status = SecItemDelete(baseQuery(purpose: purpose, key: key, backend: .legacy) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             throw KeychainError.unexpectedStatus(status)
         }

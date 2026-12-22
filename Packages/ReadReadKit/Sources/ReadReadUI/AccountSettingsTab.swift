@@ -301,9 +301,9 @@ private struct AccountRow: View {
     }
 }
 
-// MARK: - Sync endpoint
+// MARK: - Sync
 
-/// The position-sync service: an address and a bearer token.
+/// Which provider to sync with: iCloud, or a self-hosted service with an address and a token.
 ///
 /// Also shown on its own by `OnboardingOverlay`, for a device whose accounts are meant to arrive
 /// by sync.
@@ -326,6 +326,16 @@ struct SyncEndpointSection: View {
         return ClockSkew.warning(for: skew)
     }
 
+    /// Whether to offer the choice at all. A Mac build without the iCloud entitlement only shows
+    /// it when iCloud was already chosen, so that there is a way back.
+    private var offersICloud: Bool {
+        ICloudAccess.isSupported || settings.provider == .iCloud
+    }
+
+    private var isDataDeleted: Bool {
+        syncStates.first?.lastErrorDescription == String(describing: SyncError.iCloud(.dataDeleted))
+    }
+
     private enum EndpointStatus: Equatable {
         case idle
         case checking
@@ -336,54 +346,30 @@ struct SyncEndpointSection: View {
     var body: some View {
         Section {
             Toggle("Sync reading position", isOn: $settings.isEnabled)
-                .onChange(of: settings.isEnabled) { save() }
+                .onChange(of: settings.isEnabled) { saveIfChanged() }
 
-            TextField("Server", text: $settings.urlString, prompt: Text("https://rss.example.com/readread"))
-                .textFieldStyle(.roundedBorder)
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                #endif
-                .onSubmit { save() }
-
-            // A `SecureField` rather than a plain one: this is a bearer token that grants full
-            // access to the endpoint, and it should no more be shoulder-surfable than a password.
-            SecureField("Token", text: $token, prompt: hasStoredToken ? Text(verbatim: "••••••••") : Text("Paste the token"))
-                .textFieldStyle(.roundedBorder)
-                .onSubmit { save() }
-
-            HStack {
-                Button("Save and Test") { save(thenTest: true) }
-                    .disabled(settings.url == nil)
-
-                if hasStoredToken {
-                    Button("Forget Token", role: .destructive) { forgetToken() }
+            if offersICloud {
+                Picker("Sync with", selection: $settings.provider) {
+                    Text("iCloud").tag(SyncProvider.iCloud)
+                    Text("Own server").tag(SyncProvider.server)
                 }
-
-                Spacer()
-                statusView
+                .onChange(of: settings.provider) { saveIfChanged() }
             }
 
-            // Only when there is something wrong to say. A clock that agrees with the server is
-            // the ordinary case and needs no line of its own — this is here so that the one fault
-            // the app cannot correct has somewhere to show up. See `ClockSkew`.
-            if let warning = clockWarning {
-                Label {
-                    Text(warning)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } icon: {
-                    Image(systemName: "clock.badge.exclamationmark")
-                        .foregroundStyle(.orange)
-                }
+            switch settings.provider {
+            case .iCloud: ICloudSyncStatus(isEnabled: settings.isEnabled, state: syncStates.first)
+            case .server: serverFields
             }
         } header: {
             Text("Position Sync")
         } footer: {
-            // Says exactly what crosses the wire. This endpoint is self-hosted, and the reason it
-            // can be is that it never needs a feed credential.
+            // Says exactly what crosses the wire. Neither provider ever needs a feed credential.
             Text("Carries reading positions, Read Later, filters and the account list. Feed passwords and access tokens never leave this device.")
+        }
+        // Sync turns itself off when the data in iCloud was deleted. Without reloading, this
+        // screen would go on showing it as on, and save that when it closes.
+        .onChange(of: isDataDeleted) {
+            if isDataDeleted { settings = services.endpoint.loadSettings() }
         }
         .task {
             settings = services.endpoint.loadSettings()
@@ -398,6 +384,50 @@ struct SyncEndpointSection: View {
         .onDisappear {
             if settings != services.endpoint.loadSettings() || !token.isEmpty {
                 save()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var serverFields: some View {
+        TextField("Server", text: $settings.urlString, prompt: Text("https://rss.example.com/readread"))
+            .textFieldStyle(.roundedBorder)
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .keyboardType(.URL)
+            #endif
+            .onSubmit { save() }
+
+        // A `SecureField` rather than a plain one: this is a bearer token that grants full
+        // access to the endpoint, and it should no more be shoulder-surfable than a password.
+        SecureField("Token", text: $token, prompt: hasStoredToken ? Text(verbatim: "••••••••") : Text("Paste the token"))
+            .textFieldStyle(.roundedBorder)
+            .onSubmit { save() }
+
+        HStack {
+            Button("Save and Test") { save(thenTest: true) }
+                .disabled(settings.url == nil)
+
+            if hasStoredToken {
+                Button("Forget Token", role: .destructive) { forgetToken() }
+            }
+
+            Spacer()
+            statusView
+        }
+
+        // Only when there is something wrong to say. A clock that agrees with the server is
+        // the ordinary case and needs no line of its own — this is here so that the one fault
+        // the app cannot correct has somewhere to show up. See `ClockSkew`.
+        if let warning = clockWarning {
+            Label {
+                Text(warning)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } icon: {
+                Image(systemName: "clock.badge.exclamationmark")
+                    .foregroundStyle(.orange)
             }
         }
     }
@@ -418,6 +448,13 @@ struct SyncEndpointSection: View {
                 .font(.caption)
                 .foregroundStyle(.orange)
         }
+    }
+
+    /// For the switch and the picker, which also change when the stored settings are loaded into
+    /// them. Saving then would start a sync each time this screen opens.
+    private func saveIfChanged() {
+        guard settings != services.endpoint.loadSettings() else { return }
+        save()
     }
 
     private func save(thenTest: Bool = false) {
@@ -480,5 +517,78 @@ struct SyncEndpointSection: View {
             try? await services.endpoint.removeToken()
             await services.syncEndpointChanged()
         }
+    }
+}
+
+/// How syncing with iCloud is going, in place of the server's address and token.
+///
+/// There is nothing to set up, so the one thing to show is whether it works, and if not, what the
+/// reader can do about it.
+private struct ICloudSyncStatus: View {
+
+    let isEnabled: Bool
+    let state: SyncState?
+
+    @State private var account: ICloudAccess.AccountStatus?
+
+    var body: some View {
+        Group {
+            if let problem {
+                Label {
+                    Text(problem).foregroundStyle(.secondary)
+                } icon: {
+                    Image(systemName: "exclamationmark.icloud").foregroundStyle(.orange)
+                }
+            } else if isEnabled, let lastPulledAt {
+                Label {
+                    Text("Last synced \(lastPulledAt, format: .relative(presentation: .named))")
+                        .foregroundStyle(.secondary)
+                } icon: {
+                    Image(systemName: "checkmark.icloud").foregroundStyle(.green)
+                }
+            } else if isEnabled {
+                Label {
+                    Text("Waiting for the first sync").foregroundStyle(.secondary)
+                } icon: {
+                    Image(systemName: "icloud").foregroundStyle(.secondary)
+                }
+            }
+        }
+        .font(.callout)
+        // Asked again with every run's result: the reader may have just signed in to iCloud.
+        .task(id: state?.lastErrorDescription) {
+            account = await ICloudAccess.accountStatus()
+        }
+    }
+
+    /// `nil` until iCloud itself has been synced with. The date on its own could still be the
+    /// server's.
+    private var lastPulledAt: Date? {
+        CloudSyncClient.isIdentity(state?.providerID) ? state?.lastPulledAt : nil
+    }
+
+    private var problem: LocalizedStringKey? {
+        if account == .unsupported {
+            return "This copy of ReadRead was built without iCloud support."
+        }
+        if hasFailed(with: .dataDeleted) {
+            return "ReadRead's data was deleted from iCloud, so sync was turned off. Turning it on uploads this device's data again."
+        }
+        guard isEnabled else { return nil }
+
+        switch account {
+        case .notSignedIn: return "This device is not signed in to iCloud."
+        case .restricted: return "iCloud is not allowed on this device."
+        case .temporarilyUnavailable: return "iCloud is not available right now."
+        case .available, .unsupported, nil: break
+        }
+        if hasFailed(with: .storageFull) {
+            return "Your iCloud storage is full. Changes stay on this device until there is room."
+        }
+        return state?.lastErrorDescription == nil ? nil : "The last sync with iCloud failed. ReadRead keeps trying."
+    }
+
+    private func hasFailed(with problem: ICloudProblem) -> Bool {
+        state?.lastErrorDescription == String(describing: SyncError.iCloud(problem))
     }
 }

@@ -15,6 +15,12 @@
 // writes target-level settings, which outrank this file and are lost on `make generate`. The
 // Simulator needs no signing and stays ad-hoc.
 
+// To have iCloud sync in the Mac build, which does need a profile, uncomment these two as well. Xcode
+// then creates and renews the profile. The app moves to the data protection keychain with it, but
+// still finds the passwords and tokens saved before.
+// CODE_SIGN_STYLE = Automatic
+// MAC_ENTITLEMENTS = ReadRead-macOS-iCloud
+
 CODE_SIGN_IDENTITY[sdk=macosx*] = Apple Development
 // The team, not the certificate ID in the identity's name: the `OU` of
 // `security find-certificate -c "Apple Development" -p | openssl x509 -noout -subject`.
