@@ -65,6 +65,7 @@ struct HistoryWindowTests {
 
         // And the new field arrives at its default rather than failing the decode.
         #expect(settings.historyWindowDays == HistoryWindow.default)
+        #expect(settings.badgeIncludesNotifications == true)
     }
 
     /// An interval the user deliberately switched off must stay off.

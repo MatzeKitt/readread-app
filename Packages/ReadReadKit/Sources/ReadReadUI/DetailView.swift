@@ -243,6 +243,8 @@ struct DetailView: View {
                 }
             case .saved(let entry):
                 ArchivedItemView(entry: entry)
+            case .notification(let notification):
+                NotificationPostView(notification: notification)
             case nil:
                 ContentUnavailableView(
                     "No Item Selected",
@@ -278,10 +280,16 @@ struct DetailView: View {
         case cached(CachedItem)
         case saved(ReadLaterEntry)
 
+        /// A like or boost whose post the cache does not hold. One whose post it does hold
+        /// resolves to ``cached(_:)``, so the post can be read, liked and replied to like any
+        /// other.
+        case notification(InteractionNotification)
+
         var url: URL? {
             switch self {
             case .cached(let item): item.url
             case .saved(let entry): entry.url
+            case .notification(let notification): notification.statusURL
             }
         }
     }
@@ -291,12 +299,24 @@ struct DetailView: View {
         // Only reached when the cache has no such row, so the common path is unaffected: a saved
         // item that is still cached renders as the cached item, with its full body and its own
         // full-page toggle.
-        guard let itemID,
-              let entry = try? ReadLaterService.entry(for: itemID, in: modelContext)
-        else {
+        guard let itemID else { return nil }
+        if let entry = try? ReadLaterService.entry(for: itemID, in: modelContext) {
+            return .saved(entry)
+        }
+        // Only from the Notifications list, whose rows are selected by the notification's own id.
+        guard case .notifications = scope, let notification = notification(withID: itemID) else {
             return nil
         }
-        return .saved(entry)
+        if let item = try? ItemResolution.cachedItem(for: notification.statusItemID, in: modelContext) {
+            return .cached(item)
+        }
+        return .notification(notification)
+    }
+
+    private func notification(withID id: String) -> InteractionNotification? {
+        var descriptor = FetchDescriptor<InteractionNotification>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        return try? modelContext.fetch(descriptor).first
     }
 
     /// The cached row for the selection, if this device has one.

@@ -181,6 +181,7 @@ struct AccountSettingsTab: View {
         try? modelContext.delete(model: CachedItem.self, where: #Predicate { $0.accountID == id })
         try? modelContext.delete(model: CachedSource.self, where: #Predicate { $0.accountID == id })
         try? modelContext.delete(model: SyncCursor.self, where: #Predicate { $0.accountID == id })
+        try? InteractionNotifications.deleteAll(accountID: id, in: modelContext)
 
         // Queued while the record is still here to describe, and committed by the same save as the
         // deletion. It names the account rather than only its id, because the other devices hold it

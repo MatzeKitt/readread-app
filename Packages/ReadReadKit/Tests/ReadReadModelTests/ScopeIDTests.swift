@@ -12,6 +12,8 @@ struct ScopeIDTests {
         ScopeID.all,
         .readLater,
         .lateArrivals,
+        .filtered,
+        .notifications,
         .folder("News"),
         .source("freshrss:E621E1F8-C36C-495A-93FC-0C247A3E6E5F:feed/12"),
         .mastodonHome(accountID: UUID(uuidString: "E621E1F8-C36C-495A-93FC-0C247A3E6E5F")!),

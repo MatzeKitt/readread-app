@@ -85,14 +85,17 @@ struct RefreshEngineMentionsTests {
         .json("[\(statusJSON(id: "300", author: "friend"))]")
     }
 
+    /// - Parameter interactions: The answer to the likes-and-boosts walk, which follows the mentions
+    ///   walk on every Mastodon refresh.
     private func run(
-        notifications: StubTransport.Response
+        notifications: StubTransport.Response,
+        interactions: StubTransport.Response = .json("[]")
     ) async throws -> (report: RefreshReport, container: ModelContainer, thrown: (any Error)?) {
         let container = try ReadReadStore.inMemoryContainer()
         let keychain = makeKeychain()
         try makeAccount(in: ModelContext(container), keychain: keychain)
 
-        let transport = StubTransport([homePage, notifications])
+        let transport = StubTransport([homePage, notifications, interactions])
         let engine = RefreshEngine(
             container: container,
             connections: AccountConnections(
@@ -127,12 +130,23 @@ struct RefreshEngineMentionsTests {
           "status": \(statusJSON(id: "301", author: "stranger"))}]
         """)
 
-        let (report, container, thrown) = try await run(notifications: notifications)
+        let like = StubTransport.Response.json("""
+        [{"id": "901", "type": "favourite", "created_at": "\(recent)",
+          "account": {"id": "9", "username": "fan", "acct": "fan", "display_name": "Fan",
+                      "avatar": "https://files.example/f.png", "avatar_static": null,
+                      "url": "https://mastodon.social/@fan", "bot": false, "emojis": []},
+          "status": \(statusJSON(id: "250", author: "matze"))}]
+        """)
+
+        let (report, container, thrown) = try await run(notifications: notifications, interactions: like)
 
         #expect(thrown == nil)
         #expect(report.isComplete)
+        // The like is not an item: it neither lands in the timeline nor counts as one written.
         #expect(report.itemsWritten == 2)
         #expect(report.failures.isEmpty)
+        let likes = try ModelContext(container).fetch(FetchDescriptor<InteractionNotification>())
+        #expect(likes.map(\.notificationID) == ["901"])
 
         let mention = try #require(
             try ModelContext(container).fetch(FetchDescriptor<CachedItem>())
@@ -146,7 +160,8 @@ struct RefreshEngineMentionsTests {
     /// fix — but the reader has to be told what to do.
     @Test("A token without the notifications scope keeps the home timeline and asks to reauthorise")
     func missingScopeIsReportedNotRetried() async throws {
-        let (report, container, thrown) = try await run(notifications: .status(403))
+        // The likes walk is refused for the same reason, and must not be reported a second time.
+        let (report, container, thrown) = try await run(notifications: .status(403), interactions: .status(403))
 
         #expect(thrown == nil)
         #expect(report.isComplete)

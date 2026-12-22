@@ -332,6 +332,17 @@
         }
       }
     },
+    "Adds likes and boosts of your Mastodon posts that you have not looked at yet.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zählt Favorisierungen und Boosts eigener Mastodon-Beiträge mit, die noch nicht angesehen wurden."
+          }
+        }
+      }
+    },
     "API password": {
       "extractionState": "manual",
       "localizations": {
@@ -768,6 +779,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Boosten"
+          }
+        }
+      }
+    },
+    "boosted your post": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hat den Beitrag geboostet"
           }
         }
       }
@@ -1769,6 +1791,17 @@
         }
       }
     },
+    "Include new notifications": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Benachrichtigungen einbeziehen"
+          }
+        }
+      }
+    },
     "Instance": {
       "extractionState": "manual",
       "localizations": {
@@ -1897,6 +1930,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Favorisieren"
+          }
+        }
+      }
+    },
+    "liked your post": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hat den Beitrag favorisiert"
           }
         }
       }
@@ -2198,6 +2242,17 @@
         }
       }
     },
+    "New": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neu"
+          }
+        }
+      }
+    },
     "New Rule": {
       "extractionState": "manual",
       "localizations": {
@@ -2260,6 +2315,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Keine Einträge"
+          }
+        }
+      }
+    },
+    "No Notifications": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Benachrichtigungen"
           }
         }
       }
@@ -2469,6 +2535,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nichts wartet"
+          }
+        }
+      }
+    },
+    "Notifications": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Benachrichtigungen"
           }
         }
       }
@@ -2794,6 +2871,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Post"
+          }
+        }
+      }
+    },
+    "Post Unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beitrag nicht verfügbar"
           }
         }
       }
@@ -4505,6 +4593,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zeitpunkt"
+          }
+        }
+      }
+    },
+    "When someone likes or boosts one of your posts, it appears here.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn jemand einen eigenen Beitrag favorisiert oder boostet, erscheint das hier."
           }
         }
       }

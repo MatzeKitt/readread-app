@@ -146,6 +146,9 @@ private struct GeneralSettingsSections: View {
 
             Toggle("Include items that arrived late", isOn: $settings.refresh.badgeIncludesLateArrivals)
                 .help("Off by default: a late arrival sits below your position, so counting it would advertise something you cannot find by scrolling to the top.")
+
+            Toggle("Include new notifications", isOn: $settings.refresh.badgeIncludesNotifications)
+                .help("Adds likes and boosts of your Mastodon posts that you have not looked at yet.")
         }
     }
 
