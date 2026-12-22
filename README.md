@@ -1,8 +1,8 @@
 # ReadRead
 
 A reader for **FreshRSS** and **Mastodon** on iOS and macOS. One timeline, one set of keyboard
-shortcuts, and a reading position that follows you between devices over a sync service you host
-yourself.
+shortcuts, and a reading position that follows you between devices, over iCloud or a sync service you
+host yourself.
 
 Not shipped as a product; this is a personal app kept in a state where someone else could build it.
 
@@ -24,8 +24,9 @@ Not shipped as a product; this is a personal app kept in a state where someone e
   give each followed conversation a sidebar list of its own.
 - **Refreshes in the background** on iOS via `BGTaskScheduler`, with a badge that only publishes
   after a complete run.
-- **Self-hosted sync** for positions, Read Later, filter rules, reply subscriptions and the account
-  list. Credentials never leave the device's Keychain — see [server/README.md](server/README.md).
+- **Sync through iCloud or your own server** for positions, Read Later, filter rules, reply
+  subscriptions and the account list. Credentials never leave the device's Keychain — see
+  [Sync](#sync).
 
 ## Requirements
 
@@ -33,7 +34,7 @@ Not shipped as a product; this is a personal app kept in a state where someone e
   iOS 26 / macOS 26 SDKs)
 - [XcodeGen](https://github.com/yonaskolb/XcodeGen) — `brew install xcodegen`
 - A FreshRSS instance and/or a Mastodon account
-- Optional: PHP 8.3 with `pdo_sqlite`, to run the sync service
+- Optional: PHP 8.3 with `pdo_sqlite`, to run the self-hosted sync service
 
 ## Building
 
@@ -78,6 +79,10 @@ file survives `make generate`.
 The same file also sets `Automatic` signing with your team for iOS devices, which is what running
 on a physical device or archiving for TestFlight needs. Don't set signing in Xcode's Signing pane
 instead: it writes target-level settings, which outrank the file and are lost on `make generate`.
+
+iCloud needs a provisioning profile, and macOS refuses to launch an app that has the iCloud
+entitlements without one. The Mac build therefore leaves them out by default and doesn't offer iCloud
+sync. The example file shows the two settings that turn it on. iOS builds always have it.
 
 ### Debug fixtures
 
@@ -139,6 +144,7 @@ these repository secrets:
 | --- | --- |
 | `DEVELOPER_ID_P12` | The certificate and its private key as a `.p12`, base64-encoded |
 | `DEVELOPER_ID_P12_PASSWORD` | The `.p12`'s export password |
+| `DEVELOPER_ID_PROFILE` | The Developer ID provisioning profile, base64-encoded |
 | `NOTARY_KEY` | An App Store Connect API key (`.p8` file content), Developer role |
 | `NOTARY_KEY_ID` | That key's ID |
 | `NOTARY_ISSUER_ID` | The issuer ID shown above the team keys |
@@ -146,10 +152,16 @@ these repository secrets:
 ```sh
 base64 -i DeveloperID.p12 | gh secret set DEVELOPER_ID_P12
 gh secret set DEVELOPER_ID_P12_PASSWORD
+base64 -i ReadRead_Developer_ID.provisionprofile | gh secret set DEVELOPER_ID_PROFILE
 gh secret set NOTARY_KEY < AuthKey_XXXXXXXXXX.p8
 gh secret set NOTARY_KEY_ID
 gh secret set NOTARY_ISSUER_ID
 ```
+
+The profile is for the iCloud entitlements. Create it in the developer portal under Certificates,
+Identifiers & Profiles → Profiles, as a Developer ID profile for the App ID `com.kittmedia.ReadRead`,
+after [setting up iCloud](#icloud) for that App ID. The workflow checks that the exported app
+contains it.
 
 The API key is created in App Store Connect under Users and Access → Integrations → Team Keys.
 `gh secret set` without input asks for the value.
@@ -177,7 +189,7 @@ Packages/ReadReadKit/     Everything else, as a local Swift package
   ReadReadModel/          SwiftData schema, positions, filters, Read Later, retention, ingest
   FreshRSSAPI/            Google Reader API client and ingest planner
   MastodonAPI/            Mastodon client, OAuth, ingest planner, backfill
-  ReadReadSync/           Refresh engine and coordinator, sync client and outbox, background refresh
+  ReadReadSync/           Refresh engine and coordinator, sync providers and outbox, background refresh
   ReadReadUI/             The SwiftUI layer
 Design/AppIcon/           Icon artwork and the Icon Composer sources
 server/                   The self-hosted sync service (PHP 8.3 + SQLite, no dependencies)
@@ -190,7 +202,7 @@ starts it, so there is one answer to "what is running and why".
 
 ## Tests
 
-Around 970 tests in Swift Testing, across every layer but the views:
+Around 1,300 tests in Swift Testing, across every layer but the views:
 
 ```sh
 make test
@@ -202,7 +214,35 @@ They need no simulator and no network — HTTP is faked through a stub transport
 clock that does not sleep, both in `Tests/TestSupport`. Views themselves are verified by running
 the app.
 
-## The sync service
+## Sync
+
+Settings → Accounts → Position Sync chooses between iCloud and your own server. Both store the same
+opaque records, and every merge decision is made by the app, in
+[`SyncStore`](Packages/ReadReadKit/Sources/ReadReadSync/SyncStore.swift). Neither ever receives a
+credential. Every device has to use the same provider. After switching, a device first merges what the
+new provider has and then uploads whatever is missing there; the old provider keeps its copy.
+
+### iCloud
+
+Records are stored in a zone of their own in the private CloudKit database of the container
+`iCloud.com.kittmedia.ReadRead`. Deleting ReadRead's data in the iCloud settings turns sync off on
+every device, instead of having them upload it again.
+
+This has to be set up once for the developer account:
+
+1. In the developer portal, enable iCloud with CloudKit for the App ID `com.kittmedia.ReadRead`, and
+   assign it the container `iCloud.com.kittmedia.ReadRead`.
+2. In the [CloudKit console](https://icloud.developer.apple.com), import
+   [Config/CloudKit.ckdb](Config/CloudKit.ckdb) as the schema of the container's development
+   environment, then deploy the schema to production. A debug build that syncs also creates the
+   schema in development.
+3. Create the Developer ID profile described under [Releasing](#mac).
+
+TestFlight builds and releases use the production environment, debug builds the development one, so
+the two don't sync with each other. A change to the record's fields has to be deployed to production
+before a release that needs it.
+
+### Your own server
 
 `server/` is about 700 lines of PHP over a SQLite file, with no `composer install`. It is a
 revision-numbered blob store: it validates that a record is well-formed and small enough, then

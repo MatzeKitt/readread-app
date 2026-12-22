@@ -5,7 +5,9 @@
 	<!-- Used by `.github/workflows/release.yml` to export the Mac archive for distribution
 	     outside the App Store. The export re-signs every nested bundle, Sparkle's XPC services
 	     and helper app included, with the Developer ID certificate and a secure timestamp, which
-	     notarization requires. No provisioning profile: the Mac's entitlements need none. -->
+	     notarization requires. The workflow adds the Developer ID provisioning profile, which the
+	     iCloud entitlements need, under provisioningProfiles, taking it from a repository
+	     secret. -->
 	<key>method</key>
 	<string>developer-id</string>
 	<key>signingStyle</key>
@@ -14,6 +16,9 @@
 	<string>Developer ID Application</string>
 	<key>teamID</key>
 	<string>QR2CW5GWB2</string>
+	<!-- Development is the container Debug builds use, with data of its own. -->
+	<key>iCloudContainerEnvironment</key>
+	<string>Production</string>
 	<key>destination</key>
 	<string>export</string>
 </dict>

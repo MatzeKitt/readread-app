@@ -18,7 +18,15 @@
 CODE_SIGN_STYLE = Manual
 CODE_SIGN_IDENTITY = -
 DEVELOPMENT_TEAM =
-PROVISIONING_PROFILE_SPECIFIER =
+// Empty except in the release workflow, which signs with a Developer ID profile. Passed through a
+// setting of its own because a profile given on the command line would also apply to Sparkle, which
+// takes none.
+PROVISIONING_PROFILE_SPECIFIER = $(RELEASE_PROVISIONING_PROFILE)
+
+// The Mac's entitlements file. `ReadRead-macOS-iCloud` adds iCloud, which needs a provisioning
+// profile: without one, macOS refuses to launch the app. The app notices the difference and only
+// offers iCloud sync when it can be used.
+MAC_ENTITLEMENTS = ReadRead-macOS
 
 // Optional: absent in a fresh clone and in CI. See `Signing.local.xcconfig.example`.
 #include? "Signing.local.xcconfig"

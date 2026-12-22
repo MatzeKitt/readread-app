@@ -1014,13 +1014,13 @@
         }
       }
     },
-    "Connect your sync server and your account list follows. Passwords and access tokens stay on the device they were entered on, so you sign in to each account again here, under Settings › Accounts.": {
+    "Set up sync with iCloud or your own server and your account list follows. Passwords and access tokens stay on the device they were entered on, so you sign in to each account again here, under Settings › Accounts.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nach dem Verbinden mit dem Sync-Server kommt die Accountliste mit. Passwörter und Zugriffstokens bleiben auf dem Gerät, auf dem sie eingegeben wurden. Jeder Account braucht hier deshalb eine erneute Anmeldung unter Einstellungen › Accounts."
+            "value": "Sobald die Synchronisierung über iCloud oder einen eigenen Server eingerichtet ist, kommt die Accountliste mit. Passwörter und Zugriffstokens bleiben auf dem Gerät, auf dem sie eingegeben wurden. Jeder Account braucht hier deshalb eine erneute Anmeldung unter Einstellungen › Accounts."
           }
         }
       }
@@ -3735,6 +3735,138 @@
           "stringUnit": {
             "state": "translated",
             "value": "Leseposition synchronisieren"
+          }
+        }
+      }
+    },
+    "Sync with": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synchronisieren mit"
+          }
+        }
+      }
+    },
+    "iCloud": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud"
+          }
+        }
+      }
+    },
+    "Own server": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eigener Server"
+          }
+        }
+      }
+    },
+    "Last synced %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuletzt synchronisiert: %@"
+          }
+        }
+      }
+    },
+    "Waiting for the first sync": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warten auf den ersten Abgleich"
+          }
+        }
+      }
+    },
+    "This device is not signed in to iCloud.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Gerät ist nicht bei iCloud angemeldet."
+          }
+        }
+      }
+    },
+    "iCloud is not allowed on this device.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud ist auf diesem Gerät nicht erlaubt."
+          }
+        }
+      }
+    },
+    "iCloud is not available right now.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloud ist gerade nicht verfügbar."
+          }
+        }
+      }
+    },
+    "Your iCloud storage is full. Changes stay on this device until there is room.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der iCloud-Speicher ist voll. Änderungen bleiben auf diesem Gerät, bis wieder Platz ist."
+          }
+        }
+      }
+    },
+    "The last sync with iCloud failed. ReadRead keeps trying.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der letzte Abgleich mit iCloud ist fehlgeschlagen. ReadRead versucht es weiter."
+          }
+        }
+      }
+    },
+    "ReadRead's data was deleted from iCloud, so sync was turned off. Turning it on uploads this device's data again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Daten von ReadRead wurden aus iCloud gelöscht, daher ist die Synchronisierung jetzt aus. Beim Einschalten werden die Daten dieses Geräts erneut hochgeladen."
+          }
+        }
+      }
+    },
+    "This copy of ReadRead was built without iCloud support.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Version von ReadRead wurde ohne iCloud-Unterstützung gebaut."
           }
         }
       }

@@ -19,7 +19,7 @@ public actor SyncStore {
 
     // MARK: - Cursor
 
-    private func state() throws -> SyncState {
+    func state() throws -> SyncState {
         var descriptor = FetchDescriptor<SyncState>(predicate: #Predicate { $0.id == "default" })
         descriptor.fetchLimit = 1
         if let existing = try modelContext.fetch(descriptor).first {
@@ -32,6 +32,12 @@ public actor SyncStore {
 
     public func pullCursor() throws -> Int {
         try state().pullCursor
+    }
+
+    /// Where the next pull continues from, for either provider.
+    func cursor() throws -> SyncPullCursor {
+        let state = try state()
+        return SyncPullCursor(revision: state.pullCursor, changeToken: state.changeToken)
     }
 
     public func recordFailure(_ description: String) throws {
@@ -156,14 +162,22 @@ public actor SyncStore {
     /// every row. So a filter created on one device synced to the other, appeared in its filter
     /// list, and hid nothing at all — until the reader happened to open the editor and touch
     /// something, which is what re-applies rules locally.
+    ///
+    /// - Parameter isFirstRun: Whether the page is from a provider this device is just moving to.
+    ///   What is queued then says little about age, since it may have waited for months, so records
+    ///   are compared by date instead. See ``adopt(_:remote:deviceID:)``.
     @discardableResult
     public func applyReportingCollections(
-        _ page: SyncChangesPage
+        _ page: SyncChangesPage,
+        isFirstRun: Bool = false
     ) throws -> (applied: Int, collections: Set<SyncCollection>, removedAccountIDs: Set<UUID>) {
         // Records with a queued local change are skipped. Our own edit has not been pushed yet, so
         // the server's copy is by definition older — applying it would silently discard work the
         // user just did.
-        let pendingKeys = Set(try modelContext.fetch(FetchDescriptor<PendingChange>()).map(\.key))
+        let pending = Dictionary(
+            try modelContext.fetch(FetchDescriptor<PendingChange>()).map { ($0.key, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
 
         var applied = 0
         var collections: Set<SyncCollection> = []
@@ -174,9 +188,12 @@ public actor SyncStore {
 
         for record in page.records {
             let key = PendingChange.key(collection: record.collection, recordID: record.id)
-            if pendingKeys.contains(key) { continue }
+            if let change = pending[key], !isFirstRun || change.isNewerDeletion(than: record.updatedAt) {
+                continue
+            }
 
             do {
+                if isFirstRun, record.deleted, try isNewerHere(than: record) { continue }
                 if try applyOne(record) {
                     applied += 1
                     collections.insert(record.collection)
@@ -190,6 +207,7 @@ public actor SyncStore {
 
         let syncState = try state()
         syncState.pullCursor = max(syncState.pullCursor, page.maxRevision)
+        if let changeToken = page.changeToken { syncState.changeToken = changeToken }
         syncState.lastPulledAt = .now
         syncState.lastErrorDescription = nil
         try modelContext.save()

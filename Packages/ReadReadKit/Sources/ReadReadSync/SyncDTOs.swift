@@ -72,10 +72,19 @@ public struct SyncChangesPage: Decodable, Sendable {
 
     public var hasMore: Bool
 
-    public init(records: [SyncRecord], maxRevision: Int, hasMore: Bool) {
+    /// Where CloudKit continues from after this page. `nil` from the server, which uses
+    /// ``maxRevision``.
+    public var changeToken: Data?
+
+    private enum CodingKeys: String, CodingKey {
+        case records, maxRevision, hasMore
+    }
+
+    public init(records: [SyncRecord], maxRevision: Int, hasMore: Bool, changeToken: Data? = nil) {
         self.records = records
         self.maxRevision = maxRevision
         self.hasMore = hasMore
+        self.changeToken = changeToken
     }
 }
 
@@ -153,4 +162,23 @@ public enum SyncError: Error, Sendable, Equatable {
 
     /// The server refused a record. Carries its message, which names the offending field.
     case rejected(String)
+
+    /// The provider no longer knows the place this device wants to continue from, so it has to
+    /// start from the beginning.
+    case cursorExpired
+
+    /// iCloud could not be used. What was to be sent stays queued.
+    case iCloud(ICloudProblem)
+}
+
+/// Why iCloud could not be used.
+public enum ICloudProblem: Sendable, Equatable {
+    case notSignedIn
+    case storageFull
+
+    /// The reader deleted the app's data in the iCloud settings.
+    case dataDeleted
+
+    /// Anything else, usually the connection. `code` is a `CKError.Code`.
+    case failed(code: Int)
 }

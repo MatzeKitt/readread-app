@@ -1,9 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<!-- Read by the iOS build only; the Mac signs with ReadRead-macOS.entitlements. Empty on purpose:
-     iOS sandboxes every app and allows outbound networking without asking, and the macOS keys
-     (`com.apple.security.app-sandbox`, `com.apple.security.network.client`) aren't valid iOS
-     entitlements, so App Store Connect rejects an upload that carries them. -->
-<dict/>
+<!-- Read by the iOS build only; the Mac has entitlements files of its own. No sandbox or network
+     keys on purpose: iOS sandboxes every app and allows outbound networking without asking, and the
+     macOS keys (`com.apple.security.app-sandbox`, `com.apple.security.network.client`) aren't valid
+     iOS entitlements, so App Store Connect rejects an upload that carries them. -->
+<dict>
+	<!-- Sync through iCloud. The container is named in ICloudAccess.swift too. -->
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.com.kittmedia.ReadRead</string>
+	</array>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudKit</string>
+	</array>
+</dict>
 </plist>

@@ -13,11 +13,21 @@ public final class SyncState {
     #Unique<SyncState>([\.id])
     public var id: String = "default"
 
-    /// Highest revision applied from a **pull**.
+    /// Highest revision applied from a **pull** from the server.
     ///
     /// Never advanced from a push response: another device may hold a lower revision this device
     /// has not pulled, and adopting the push's `maxRevision` would skip it forever.
     public var pullCursor: Int = 0
+
+    /// Which provider and account this device last settled with, see `SyncTransport.identity()`.
+    ///
+    /// `nil` in a store from before iCloud was an option, which means the server. Empty while a
+    /// move to another provider is under way.
+    public var providerID: String?
+
+    /// CloudKit's counterpart to ``pullCursor``, archived. Here for the same reason: it has to be
+    /// saved together with the records it accounts for.
+    public var changeToken: Data?
 
     public var lastPulledAt: Date?
     public var lastPushedAt: Date?
