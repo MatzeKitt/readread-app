@@ -3849,6 +3849,17 @@
         }
       }
     },
+    "The last sync with iCloud failed (CloudKit error %@). ReadRead keeps trying.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der letzte Abgleich mit iCloud ist fehlgeschlagen (CloudKit-Fehler %@). ReadRead versucht es weiter."
+          }
+        }
+      }
+    },
     "ReadRead's data was deleted from iCloud, so sync was turned off. Turning it on uploads this device's data again.": {
       "extractionState": "manual",
       "localizations": {

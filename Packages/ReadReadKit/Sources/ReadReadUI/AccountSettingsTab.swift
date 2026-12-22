@@ -585,7 +585,12 @@ private struct ICloudSyncStatus: View {
         if hasFailed(with: .storageFull) {
             return "Your iCloud storage is full. Changes stay on this device until there is room."
         }
-        return state?.lastErrorDescription == nil ? nil : "The last sync with iCloud failed. ReadRead keeps trying."
+        guard let error = state?.lastErrorDescription else { return nil }
+        // The code is all there is to go by when this has to be looked into.
+        if let code = error.firstMatch(of: /failed\(code: (\d+)\)/)?.1 {
+            return "The last sync with iCloud failed (CloudKit error \(String(code))). ReadRead keeps trying."
+        }
+        return "The last sync with iCloud failed. ReadRead keeps trying."
     }
 
     private func hasFailed(with problem: ICloudProblem) -> Bool {
