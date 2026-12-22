@@ -233,7 +233,7 @@ struct NotificationRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    (Text(notification.actorName).fontWeight(.semibold) + Text(verbatim: " ") + Text(action))
+                    Text("\(Text(notification.actorName).fontWeight(.semibold)) \(Text(action))")
                         .scaledFont(.subheadline, scale: headingScale)
                         .lineLimit(2)
 

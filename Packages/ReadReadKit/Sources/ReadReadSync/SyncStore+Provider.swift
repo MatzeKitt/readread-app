@@ -73,7 +73,7 @@ extension SyncStore {
         // Saved before the same unique keys are inserted again.
         try modelContext.save()
 
-        func isMissing<Payload: Codable>(
+        func isMissing<Payload: Codable & SendableMetatype>(
             _ collection: SyncCollection, _ id: String, _ payload: Payload
         ) throws -> Bool {
             guard
