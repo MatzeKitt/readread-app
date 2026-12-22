@@ -15,6 +15,7 @@ public struct SidebarRow: Identifiable, Hashable, Sendable {
         case readLater
         case lateArrivals
         case filtered
+        case notifications
         case folder(name: String)
         case feed(sourceID: String)
         case mastodonHome(accountID: UUID)
@@ -40,6 +41,7 @@ public struct SidebarRow: Identifiable, Hashable, Sendable {
         case .readLater: .readLater
         case .lateArrivals: .lateArrivals
         case .filtered: .filtered
+        case .notifications: .notifications
         case .folder(let name): .folder(name)
         case .feed(let sourceID): .source(sourceID)
         case .mastodonHome(let accountID): .mastodonHome(accountID: accountID)
@@ -90,11 +92,20 @@ public enum SidebarTree {
         sources: [CachedSource],
         replySubscriptions: [ReplySubscription] = []
     ) -> [SidebarSection] {
-        var sections: [SidebarSection] = [
-            SidebarSection(title: nil, rows: smartLists),
-        ]
-
         let enabledAccounts = accounts.filter(\.isEnabled).sorted { $0.createdAt < $1.createdAt }
+
+        // Last in the first section, and outside `smartLists`, which is always there: this one is
+        // only shown with a Mastodon account to be notified about, since a FreshRSS reader would
+        // otherwise carry a list that can never hold anything. Its key is the one after theirs —
+        // see `goMenuLists`.
+        var firstSection = smartLists
+        if enabledAccounts.contains(where: { $0.kind == .mastodon }) {
+            firstSection.append(notificationsRow)
+        }
+
+        var sections: [SidebarSection] = [
+            SidebarSection(title: nil, rows: firstSection),
+        ]
 
         for account in enabledAccounts {
             let accountSources = sources
@@ -120,7 +131,8 @@ public enum SidebarTree {
 
     /// The fixed lists at the top of the sidebar, in their sidebar order.
     ///
-    /// Shared with ``ScopeCommands``, which binds ⌘1 to ⌘4 to these rows in this order. Keeping
+    /// Shared with ``ScopeCommands``, which binds ⌘1 to ⌘4 to these rows in this order — see
+    /// ``goMenuLists``. Keeping
     /// one list means the menu cannot drift from the sidebar. A row moved here also moves its key,
     /// and the menu always shows the row's own title and symbol.
     public static var smartLists: [SidebarRow] {
@@ -144,13 +156,28 @@ public enum SidebarTree {
         ]
     }
 
+    /// Likes and boosts of the reader's own posts. See ``build(accounts:sources:replySubscriptions:)``
+    /// for where it goes.
+    public static var notificationsRow: SidebarRow {
+        SidebarRow(kind: .notifications, title: String(localized: "Notifications"), systemImage: "bell")
+    }
+
+    /// The lists the Go menu opens with ⌘ and a digit, in the order of their digits.
+    ///
+    /// The smart lists, then Notifications. Appended rather than slotted in among them, so ⌘1 to
+    /// ⌘4 keep the lists they have always opened, and in the sidebar's own order, since
+    /// Notifications sits below the smart lists there too.
+    public static var goMenuLists: [SidebarRow] {
+        smartLists + [notificationsRow]
+    }
+
     /// The digit that opens a scope with ⌘, or `nil` for a scope that has no key.
     ///
-    /// One more than the row's place in ``smartLists``, which is how ``ScopeCommands`` assigns
+    /// One more than the row's place in ``goMenuLists``, which is how ``ScopeCommands`` assigns
     /// the keys. The key caps shown while ⌘ is held read from here, so they always show the key
     /// the menu actually binds.
     public static func shortcutDigit(for scope: ScopeID) -> Int? {
-        guard let index = smartLists.firstIndex(where: { $0.scope == scope }), index < 9 else {
+        guard let index = goMenuLists.firstIndex(where: { $0.scope == scope }), index < 9 else {
             return nil
         }
         return index + 1

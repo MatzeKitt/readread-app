@@ -54,7 +54,7 @@ From the command line:
 ```sh
 make test          # package tests — no simulator needed, and the fastest loop
 make build-mac     # build the macOS app
-make build-ios     # build for the iOS Simulator (iPhone 17 Pro)
+make build-ios     # build for the iOS Simulator (iPhone 18 Pro)
 make run-mac       # build and launch on the Mac
 make check         # everything CI would run
 make clean         # remove build products and the generated project

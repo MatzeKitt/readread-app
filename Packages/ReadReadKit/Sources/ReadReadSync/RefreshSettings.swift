@@ -65,6 +65,12 @@ public struct RefreshSettings: Sendable, Equatable, Codable {
     /// counting it would advertise something the user cannot find by scrolling to the top.
     public var badgeIncludesLateArrivals: Bool
 
+    /// Add unseen likes and boosts of the reader's own posts to the badge.
+    ///
+    /// On by default: someone reacting to what you wrote is the kind of thing a badge is for, and
+    /// unlike a late arrival it is waiting in a list of its own where it can be found.
+    public var badgeIncludesNotifications: Bool
+
     /// How many days back a refresh fetches. `0` means everything. See ``HistoryWindow``.
     public var historyWindowDays: Int
 
@@ -77,6 +83,7 @@ public struct RefreshSettings: Sendable, Equatable, Codable {
         lowPowerMultiplier: Int = 4,
         badgeScopeRaw: String = ScopeID.all.rawValue,
         badgeIncludesLateArrivals: Bool = false,
+        badgeIncludesNotifications: Bool = true,
         historyWindowDays: Int = HistoryWindow.default
     ) {
         self.syncStateSeconds = syncStateSeconds
@@ -87,6 +94,7 @@ public struct RefreshSettings: Sendable, Equatable, Codable {
         self.lowPowerMultiplier = lowPowerMultiplier
         self.badgeScopeRaw = badgeScopeRaw
         self.badgeIncludesLateArrivals = badgeIncludesLateArrivals
+        self.badgeIncludesNotifications = badgeIncludesNotifications
         self.historyWindowDays = max(0, historyWindowDays)
     }
 
@@ -119,6 +127,8 @@ public struct RefreshSettings: Sendable, Equatable, Codable {
             ?? fallback.badgeScopeRaw
         badgeIncludesLateArrivals = try container.decodeIfPresent(Bool.self, forKey: .badgeIncludesLateArrivals)
             ?? fallback.badgeIncludesLateArrivals
+        badgeIncludesNotifications = try container.decodeIfPresent(Bool.self, forKey: .badgeIncludesNotifications)
+            ?? fallback.badgeIncludesNotifications
         historyWindowDays = max(0, try container.decodeIfPresent(Int.self, forKey: .historyWindowDays)
             ?? fallback.historyWindowDays)
     }

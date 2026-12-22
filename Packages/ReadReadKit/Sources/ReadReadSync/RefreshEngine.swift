@@ -82,6 +82,10 @@ public actor RefreshEngine {
     /// The scope whose count the badge shows, kept in step with the settings screen.
     private var badgeScope: ScopeID = .all
 
+    /// Whether unseen likes and boosts are added to the badge, kept in step with the settings
+    /// screen.
+    private var badgeIncludesNotifications = true
+
     /// How far back a refresh fetches, kept in step with the settings screen. `0` is everything.
     private var historyWindowDays: Int = HistoryWindow.default
 
@@ -125,6 +129,10 @@ public actor RefreshEngine {
 
     public func setBadgeScope(_ scope: ScopeID) {
         badgeScope = scope
+    }
+
+    public func setBadgeIncludesNotifications(_ includes: Bool) {
+        badgeIncludesNotifications = includes
     }
 
     public func setHistoryWindowDays(_ days: Int) {
@@ -474,6 +482,22 @@ public actor RefreshEngine {
                 sideFailures.append(.retryable(error))
             }
 
+            // Likes and boosts of the reader's own posts. Not part of the timeline, so it neither
+            // writes items nor holds back the badge's gate: a page of likes that could not be
+            // fetched leaves the last count standing, and the next refresh asks again.
+            do {
+                try await InteractionNotificationIngest(modelContainer: container).ingest(
+                    accountID: accountID,
+                    client: client,
+                    hasTimeRemaining: budget.hasTimeRemaining
+                )
+            } catch MastodonError.notificationsNotAuthorized {
+                // Already reported by the mentions walk above, which fails the same way for the
+                // same reason. Saying it twice would read as two problems.
+            } catch {
+                sideFailures.append(.retryable(error))
+            }
+
             // Last of the walks, and on the same terms as mentions: a conversation that could not be
             // fetched this time costs the account nothing it already had.
             for subscription in Self.replySubscriptions(of: accountID, in: container) {
@@ -549,20 +573,31 @@ public actor RefreshEngine {
     public func republishBadge() async {
         guard ingestsInFlight == 0 else { return }
 
-        let context = ModelContext(container)
-        guard let count = try? ThresholdService.newerCount(for: badgeScope, in: context) else { return }
+        guard let count = badgeCount() else { return }
         _ = await badge.publishPositionChange(count: count)
     }
 
     private func publishBadge(report: RefreshReport, syncSucceeded: Bool) async {
-        let context = ModelContext(container)
-        guard let count = try? ThresholdService.newerCount(for: badgeScope, in: context) else { return }
+        guard let count = badgeCount() else { return }
 
         _ = await badge.publish(count: count, report: RefreshRunReport(
             ingestComplete: report.isComplete,
             syncSucceeded: syncSucceeded,
             didIngestItems: report.kind.ingestsItems
         ))
+    }
+
+    /// What the badge should read: the chosen scope's count, plus the unseen likes and boosts
+    /// when those are counted too.
+    ///
+    /// Nil when the scope cannot be counted, so the badge keeps its last number rather than
+    /// dropping to zero. A notification count that fails is left out instead: the scope's own
+    /// count is still right, and the larger part of the number.
+    private func badgeCount() -> Int? {
+        let context = ModelContext(container)
+        guard let count = try? ThresholdService.newerCount(for: badgeScope, in: context) else { return nil }
+        guard badgeIncludesNotifications else { return count }
+        return count + ((try? InteractionNotifications.unseenCount(in: context)) ?? 0)
     }
 
     // MARK: - Helpers

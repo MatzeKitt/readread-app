@@ -44,6 +44,13 @@ public enum ScopeID: Hashable, Sendable, Codable, RawRepresentable {
     /// direction.
     case filtered
 
+    /// Likes and boosts of the reader's own Mastodon posts, across every account.
+    ///
+    /// A scope so it can be a sidebar list, like ``filtered``, but not a positioned one: its rows
+    /// are ``InteractionNotification``s rather than items, and its count is of the ones not yet
+    /// seen. Never written as a position, so it never reaches the sync endpoint either.
+    case notifications
+
     /// The replies a ``ReplySubscription`` has brought in, addressed by its id.
     ///
     /// Inside the account's home timeline, which is where those replies are written, so a position
@@ -70,6 +77,8 @@ public enum ScopeID: Hashable, Sendable, Codable, RawRepresentable {
             self = .lateArrivals
         case "filtered":
             self = .filtered
+        case "notifications":
+            self = .notifications
         default:
             if let name = rawValue.dropping(prefix: Prefix.folder) {
                 // A folder name is free text and may itself contain a colon, so the remainder is
@@ -99,6 +108,8 @@ public enum ScopeID: Hashable, Sendable, Codable, RawRepresentable {
             "late-arrivals"
         case .filtered:
             "filtered"
+        case .notifications:
+            "notifications"
         case .folder(let name):
             Prefix.folder + name
         case .source(let id):

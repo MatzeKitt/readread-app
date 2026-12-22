@@ -519,6 +519,7 @@ public actor SyncStore {
             try modelContext.delete(model: CachedItem.self, where: #Predicate { $0.accountID == id })
             try modelContext.delete(model: CachedSource.self, where: #Predicate { $0.accountID == id })
             try modelContext.delete(model: SyncCursor.self, where: #Predicate { $0.accountID == id })
+            try InteractionNotifications.deleteAll(accountID: id, in: modelContext)
             modelContext.delete(account)
             // The caller forgets its Keychain items. They are the one thing that outlives a deleted
             // account otherwise — a password or an OAuth token for an account nothing here can name

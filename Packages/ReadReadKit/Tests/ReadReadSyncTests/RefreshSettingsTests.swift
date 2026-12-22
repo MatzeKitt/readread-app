@@ -20,6 +20,8 @@ struct RefreshSettingsTests {
         // Off by default: a late arrival sits below the marker, so counting it would advertise
         // something the user cannot find by scrolling to the top.
         #expect(settings.badgeIncludesLateArrivals == false)
+        // On by default: a like or a boost waits in a list of its own, where it can be found.
+        #expect(settings.badgeIncludesNotifications == true)
     }
 
     @Test("An interval of nil or zero means off", arguments: [nil, 0])

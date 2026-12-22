@@ -1,7 +1,7 @@
 PROJECT := ReadRead.xcodeproj
 SCHEME  := ReadRead
 PACKAGE := Packages/ReadReadKit
-IOS_DEST := platform=iOS Simulator,name=iPhone 17 Pro
+IOS_DEST := platform=iOS Simulator,name=iPhone 18 Pro
 MAC_DEST := platform=macOS,arch=arm64
 
 .DEFAULT_GOAL := help

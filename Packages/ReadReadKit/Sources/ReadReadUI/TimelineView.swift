@@ -221,6 +221,14 @@ struct TimelineView: View {
                     moveFocus: moveFocus
                 )
                 .id(searchQuery)
+            } else if case .notifications = scope {
+                // Not items at all, but likes and boosts — see `InteractionNotification`. Searched
+                // by narrowing, like Read Later: there is no fold here for a narrowed list to move.
+                NotificationsListView(
+                    selectedItemID: $selectedItemID,
+                    searchQuery: searchQuery,
+                    moveFocus: moveFocus
+                )
             } else if let searchQuery {
                 // In place of the timeline, never narrowing it: the timeline's top row is the
                 // reading position, and a narrowed list would write an old result down as where the
@@ -294,6 +302,7 @@ struct TimelineView: View {
         case .readLater: String(localized: "Read Later")
         case .lateArrivals: String(localized: "Older Items")
         case .filtered: String(localized: "Filtered Items")
+        case .notifications: String(localized: "Notifications")
         case .folder(let name): name
         case .mastodonHome: String(localized: "Home")
         case .source(let id): sourceTitle(for: id) ?? String(localized: "Feed")

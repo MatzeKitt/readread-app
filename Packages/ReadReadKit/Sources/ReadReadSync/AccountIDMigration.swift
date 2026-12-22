@@ -100,6 +100,7 @@ public enum AccountIDMigration {
         try rewriteReadLater(in: context, using: map, into: &report)
         try rewritePositions(deviceID: deviceID, in: context, using: map, into: &report)
         try rewriteCursors(in: context, using: map, into: &report)
+        try rewriteNotifications(in: context, using: map)
         try rewriteFilters(in: context, using: map, into: &report)
 
         // Last, so everything that reads `accountID` above has been rewritten against the old
@@ -346,6 +347,31 @@ public enum AccountIDMigration {
         }
     }
 
+    /// Moves likes and boosts to the account's new id, alongside the cursor that remembers them.
+    ///
+    /// Moved rather than dropped: the cursor keeps its stop line across the rename, so a dropped
+    /// notification would never be fetched again.
+    private static func rewriteNotifications(
+        in context: ModelContext,
+        using map: [UUID: UUID]
+    ) throws {
+        let rows = try context.fetch(FetchDescriptor<InteractionNotification>())
+        var taken = Set(rows.map(\.id))
+
+        for row in rows {
+            guard let new = map[row.accountID] else { continue }
+            let id = InteractionNotification.id(accountID: new, notificationID: row.notificationID)
+            guard claim(id, in: &taken) else {
+                context.delete(row)
+                continue
+            }
+            taken.remove(row.id)
+            row.id = id
+            row.accountID = new
+            row.sortKeyRaw = SortKey(date: row.createdAt, id: id).rawValue
+        }
+    }
+
     private static func rewriteFilters(
         in context: ModelContext,
         using map: [UUID: UUID],
@@ -429,7 +455,7 @@ public enum AccountIDMigration {
         case .mastodonHome(let accountID):
             guard let new = map[accountID] else { return nil }
             return .mastodonHome(accountID: new)
-        case .all, .folder, .readLater, .lateArrivals, .filtered, .replySubscription:
+        case .all, .folder, .readLater, .lateArrivals, .filtered, .notifications, .replySubscription:
             return nil
         }
     }

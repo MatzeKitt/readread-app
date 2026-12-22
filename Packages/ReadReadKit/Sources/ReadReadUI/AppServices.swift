@@ -177,6 +177,8 @@ public final class AppServices {
             Task { @MainActor in
                 await coordinator.update(settings: updated)
                 await engine.setBadgeScope(updated.badgeScope)
+                await engine.setBadgeIncludesNotifications(updated.badgeIncludesNotifications)
+                await engine.republishBadge()
                 await engine.setHistoryWindowDays(updated.historyWindowDays)
                 // The cadence the background request was queued against has just changed, so the
                 // queued request is measuring the old one.
@@ -211,6 +213,7 @@ public final class AppServices {
         hasConfiguredEngine = true
 
         await engine.setBadgeScope(settings.refresh.badgeScope)
+        await engine.setBadgeIncludesNotifications(settings.refresh.badgeIncludesNotifications)
         await engine.setHistoryWindowDays(settings.refresh.historyWindowDays)
         await engine.setActivityHandler { [weak self] kind, isRunning in
             Task { @MainActor [weak self] in
@@ -412,6 +415,14 @@ public final class AppServices {
     public func positionSettled() {
         Task { [engine] in await engine.republishBadge() }
         syncSoon()
+    }
+
+    /// Brings the app icon badge in line with likes and boosts that have just been looked at.
+    ///
+    /// No sync: whether a notification has been seen is this device's own business. See
+    /// `InteractionNotification`.
+    public func notificationsSeen() {
+        Task { [engine] in await engine.republishBadge() }
     }
 
     /// Writes a settled reading position, off the main actor.

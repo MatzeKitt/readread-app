@@ -37,7 +37,7 @@ struct SidebarFilteredRowTests {
     }
 }
 
-/// The order ⌘1 to ⌘4 follow. `ScopeCommands` numbers ``SidebarTree/smartLists`` as it finds them,
+/// The order ⌘1 to ⌘5 follow. `ScopeCommands` numbers ``SidebarTree/smartLists`` as it finds them,
 /// so these tests pin down which list each key opens.
 @Suite("Go menu shortcuts")
 struct ScopeShortcutOrderTests {
@@ -57,6 +57,36 @@ struct ScopeShortcutOrderTests {
         #expect(sidebar.map(\.scope) == SidebarTree.smartLists.map(\.scope))
     }
 
+    /// After the smart lists, so the keys they have always had stay theirs.
+    @Test("⌘5 opens Notifications")
+    func notificationsComeLast() {
+        #expect(SidebarTree.goMenuLists.map(\.scope) == [.all, .readLater, .lateArrivals, .filtered, .notifications])
+    }
+
+    /// Only shown with a Mastodon account to be notified about, and then below the smart lists,
+    /// in the place its key says.
+    @Test("Notifications follows the smart lists once there is a Mastodon account")
+    func notificationsRowNeedsMastodon() {
+        let mastodon = AccountRecord(
+            kind: .mastodon,
+            displayName: "Mastodon",
+            serverURLString: "https://mastodon.social",
+            username: "matze"
+        )
+        let freshRSS = AccountRecord(
+            kind: .freshRSS,
+            displayName: "FreshRSS",
+            serverURLString: "https://rss.example.net",
+            username: "matze"
+        )
+
+        let withMastodon = SidebarTree.build(accounts: [mastodon], sources: []).first?.rows ?? []
+        let withoutMastodon = SidebarTree.build(accounts: [freshRSS], sources: []).first?.rows ?? []
+
+        #expect(withMastodon.map(\.scope) == SidebarTree.goMenuLists.map(\.scope))
+        #expect(withoutMastodon.map(\.scope) == SidebarTree.smartLists.map(\.scope))
+    }
+
     /// The digit the sidebar's key caps show, which has to be the one the menu binds.
     @Test("Each smart list has its digit, and nothing else has one")
     func digits() {
@@ -64,6 +94,7 @@ struct ScopeShortcutOrderTests {
         #expect(SidebarTree.shortcutDigit(for: .readLater) == 2)
         #expect(SidebarTree.shortcutDigit(for: .lateArrivals) == 3)
         #expect(SidebarTree.shortcutDigit(for: .filtered) == 4)
+        #expect(SidebarTree.shortcutDigit(for: .notifications) == 5)
         #expect(SidebarTree.shortcutDigit(for: .folder("News")) == nil)
         #expect(SidebarTree.shortcutDigit(for: .source("feed/1")) == nil)
     }

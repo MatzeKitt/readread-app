@@ -137,7 +137,7 @@ struct SidebarView: View {
                 )
             }
 
-        case .allItems, .readLater, .lateArrivals, .filtered, .folder:
+        case .allItems, .readLater, .lateArrivals, .filtered, .notifications, .folder:
             EmptyView()
         }
     }

@@ -354,8 +354,7 @@ public struct MastodonPreviewCard: Codable, Sendable {
 
 /// One entry of `GET /api/v1/notifications`.
 ///
-/// Only what the mentions walk reads. A notification also names the account that caused it, but
-/// for a mention that is the status's own author, which the status already carries.
+/// Only what the mentions and the likes-and-boosts walks read.
 public struct MastodonNotification: Codable, Sendable {
 
     /// Opaque, and in the same length-then-lexical order as a status id — but its own sequence.
@@ -368,8 +367,14 @@ public struct MastodonNotification: Codable, Sendable {
 
     public let createdAt: Date
 
-    /// The post that mentions the reader. Documented as present for a mention; optional so a
-    /// notification whose post has since gone cannot fail the page it is on.
+    /// Who caused it: the one who liked or boosted. For a mention, the post's own author, which
+    /// the status already carries. Optional so a notification from an account that has since gone
+    /// cannot fail the page it is on.
+    public let account: MastodonAccount?
+
+    /// The post that mentions the reader, or the reader's own post that was liked or boosted.
+    /// Documented as present for all three; optional so a notification whose post has since gone
+    /// cannot fail the page it is on.
     public let status: MastodonStatus?
 }
 

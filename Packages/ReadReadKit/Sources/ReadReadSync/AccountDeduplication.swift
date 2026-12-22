@@ -56,6 +56,7 @@ public enum AccountDeduplication {
                 try context.delete(model: CachedItem.self, where: #Predicate { $0.accountID == id })
                 try context.delete(model: CachedSource.self, where: #Predicate { $0.accountID == id })
                 try context.delete(model: SyncCursor.self, where: #Predicate { $0.accountID == id })
+                try InteractionNotifications.deleteAll(accountID: id, in: context)
                 context.delete(account)
             }
         }

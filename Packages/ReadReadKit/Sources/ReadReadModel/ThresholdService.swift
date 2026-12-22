@@ -294,7 +294,7 @@ public enum ThresholdService {
                 .filter { $0.accountID == accountID }
                 .map(\.scope)
 
-        case .source, .replySubscription, .lateArrivals, .readLater, .filtered:
+        case .source, .replySubscription, .lateArrivals, .readLater, .filtered, .notifications:
             return []
         }
     }
@@ -302,7 +302,7 @@ public enum ThresholdService {
     /// The scopes that wholly contain `scope`, outermost first.
     public static func enclosingScopes(of scope: ScopeID, in context: ModelContext) throws -> [ScopeID] {
         switch scope {
-        case .all, .lateArrivals, .readLater, .filtered:
+        case .all, .lateArrivals, .readLater, .filtered, .notifications:
             return []
 
         case .folder:
@@ -373,6 +373,11 @@ public enum ThresholdService {
     /// for every folder and feed on every change, and loading rows to count them would make
     /// scrolling stutter on a large store.
     public static func newerCount(for scope: ScopeID, in context: ModelContext) throws -> Int {
+        // Not a position count: a notification is seen or it is not. See `InteractionNotification`.
+        if case .notifications = scope {
+            return try InteractionNotifications.unseenCount(in: context)
+        }
+
         let mark = try effectivePosition(for: scope, in: context).markSortKey.rawValue
 
         if case .readLater = scope {
@@ -583,7 +588,7 @@ public enum SourceIdentifier {
             return id
         case .mastodonHome(let accountID):
             return mastodonHome(accountID: accountID)
-        case .all, .folder, .replySubscription, .readLater, .lateArrivals, .filtered:
+        case .all, .folder, .replySubscription, .readLater, .lateArrivals, .filtered, .notifications:
             return nil
         }
     }

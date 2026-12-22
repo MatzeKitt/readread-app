@@ -23,6 +23,7 @@ public enum ReadReadStore {
         AccountRecord.self,
         PendingChange.self,
         SyncState.self,
+        InteractionNotification.self,
     ])
 
     /// The on-disk container used by the app.

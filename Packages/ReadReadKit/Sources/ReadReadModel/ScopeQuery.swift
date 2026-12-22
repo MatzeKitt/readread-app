@@ -70,8 +70,8 @@ public enum ScopeQuery {
             // it had filtered its items instead.
             return #Predicate<CachedItem> { $0.isFilteredOut && $0.isAccountEnabled && !$0.isDuplicate }
 
-        case .readLater:
-            // Routed to the Read Later list before reaching here; there is no `CachedItem` form.
+        case .readLater, .notifications:
+            // Routed to lists of their own before reaching here; neither has a `CachedItem` form.
             return #Predicate<CachedItem> { _ in false }
         }
     }
@@ -141,7 +141,7 @@ public enum ScopeQuery {
             // the size of the list, which is what the sidebar shows beside it.
             return #Predicate<CachedItem> { $0.isFilteredOut && $0.isAccountEnabled && !$0.isDuplicate }
 
-        case .readLater:
+        case .readLater, .notifications:
             return nil
         }
     }
@@ -189,7 +189,7 @@ public enum ScopeQuery {
             // something the reader cannot see.
             return nil
 
-        case .readLater:
+        case .readLater, .notifications:
             return nil
         }
     }
@@ -315,7 +315,7 @@ public enum ScopeQuery {
                     $0.isFilteredOut && $0.sortKeyRaw < bound && $0.isAccountEnabled && !$0.isDuplicate
                 }
 
-        case .readLater:
+        case .readLater, .notifications:
             return nil
         }
     }

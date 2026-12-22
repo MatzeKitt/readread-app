@@ -63,6 +63,9 @@ public struct RootView: View {
     /// form resolves to a macOS-only initialiser. Seeded to `.all` so the app opens on the
     /// unified timeline rather than an empty pane.
     @State private var selectedScope: ScopeID? = .all
+
+    /// For the Go menu, which offers Notifications only when the sidebar shows it.
+    @Query private var accounts: [AccountRecord]
     @State private var selectedItemID: String?
 
     /// What is typed into the search field over the timeline column.
@@ -217,8 +220,9 @@ public struct RootView: View {
         .environment(relativeClock)
         .environment(composer)
         .environment(profiles)
-        // For ⌘1 to ⌘4 in the Go menu. See `ScopeCommands`.
+        // For the Go menu's ⌘1 to ⌘5. See `ScopeCommands`.
         .focusedSceneValue(\.selectedScope, $selectedScope)
+        .focusedSceneValue(\.hasMastodonAccount, accounts.contains { $0.isEnabled && $0.kind == .mastodon })
         // Started here because the clock lives here. It runs for as long as the shell does, which
         // on the Mac is the whole session.
         .task { await relativeClock.run() }

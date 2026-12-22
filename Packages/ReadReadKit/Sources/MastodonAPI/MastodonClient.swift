@@ -154,7 +154,7 @@ public struct MastodonTimelinePage: Sendable {
     }
 }
 
-/// One page of mention notifications, plus where to continue.
+/// One page of notifications, plus where to continue.
 public struct MastodonNotificationPage: Sendable {
 
     public var notifications: [MastodonNotification]
@@ -261,10 +261,33 @@ public actor MastodonClient {
         limit: Int = maxTimelineLimit,
         maxID: String? = nil
     ) async throws -> MastodonNotificationPage {
-        var query = [
-            URLQueryItem(name: "types[]", value: "mention"),
-            URLQueryItem(name: "limit", value: String(min(limit, Self.maxTimelineLimit))),
-        ]
+        try await notifications(types: ["mention"], limit: limit, maxID: maxID)
+    }
+
+    /// Fetches one page of the notifications for likes and boosts of this account's posts, newest
+    /// first.
+    ///
+    /// `GET /api/v1/notifications?types[]=favourite&types[]=reblog`. Filtered again by type by the
+    /// caller, for the same reason as ``mentionNotifications(limit:maxID:)``.
+    ///
+    /// - Parameter maxID: A **notification** id. Nil starts at the newest.
+    /// - Throws: ``MastodonError/notificationsNotAuthorized`` when the token was granted without
+    ///   `read:notifications`.
+    public func interactionNotifications(
+        limit: Int = maxTimelineLimit,
+        maxID: String? = nil
+    ) async throws -> MastodonNotificationPage {
+        try await notifications(types: ["favourite", "reblog"], limit: limit, maxID: maxID)
+    }
+
+    /// One page of `GET /api/v1/notifications`, of the given types.
+    private func notifications(
+        types: [String],
+        limit: Int,
+        maxID: String?
+    ) async throws -> MastodonNotificationPage {
+        var query = types.map { URLQueryItem(name: "types[]", value: $0) }
+        query.append(URLQueryItem(name: "limit", value: String(min(limit, Self.maxTimelineLimit))))
         if let maxID, !maxID.isEmpty {
             query.append(URLQueryItem(name: "max_id", value: maxID))
         }
