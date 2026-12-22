@@ -115,7 +115,8 @@ The iOS app goes to TestFlight through Xcode Cloud. The generated Xcode project 
 [ci_scripts/ci_post_clone.sh](ci_scripts/ci_post_clone.sh) runs right after Xcode Cloud clones the
 repo. It installs XcodeGen and generates the project, resolves the Swift packages (Xcode Cloud's own
 build won't), and writes a `Config/Signing.local.xcconfig` with Automatic signing for iOS. Xcode
-Cloud manages the certificates and profiles.
+Cloud manages the certificates and profiles. The same file sets the build number to Xcode Cloud's
+own, since every upload needs a new one and the version only changes with a release.
 
 To archive and upload by hand instead, use Product → Archive with "Any iOS Device" and then
 Distribute App → TestFlight & App Store.

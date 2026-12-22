@@ -3,8 +3,8 @@
 # Xcode Cloud runs this right after cloning, before it resolves packages or builds anything.
 #
 # The Xcode project isn't committed, since `project.yml` is the source of truth. So this script
-# generates it, resolves its packages and sets up iOS signing. Nothing it produces is committed,
-# so nothing can drift from the spec.
+# generates it, resolves its packages and sets up iOS signing and the build number. Nothing it
+# produces is committed, so nothing can drift from the spec.
 
 set -eu
 
@@ -39,4 +39,12 @@ cat > Config/Signing.local.xcconfig <<'XCCONFIG'
 CODE_SIGN_STYLE[sdk=iphoneos*] = Automatic
 CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Development
 DEVELOPMENT_TEAM[sdk=iphoneos*] = QR2CW5GWB2
+XCCONFIG
+
+# App Store Connect wants a new build number for every upload, but `project.yml` uses the version,
+# which stays the same between releases. So the build number is Xcode Cloud's own, which it counts
+# up with every build. This file belongs to the target and outranks the project's setting. The Mac
+# releases aren't affected: Sparkle compares their build numbers, and those stay the version.
+cat >> Config/Signing.local.xcconfig <<XCCONFIG
+CURRENT_PROJECT_VERSION = ${CI_BUILD_NUMBER:?Set by Xcode Cloud}
 XCCONFIG
