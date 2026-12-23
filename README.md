@@ -92,9 +92,9 @@ scrolling to behave as it does on a real account.
 
 ## Installing and updating on the Mac
 
-Download `ReadRead-x.y.z.zip` from the [latest release](https://github.com/MatzeKitt/readread-app/releases/latest)
-and move `ReadRead.app` to Applications. Releases are signed with Developer ID and notarized, so the
-app opens without a Gatekeeper warning. Releases before Developer ID signing were ad-hoc signed.
+Download `ReadRead-x.y.z.dmg` from the [latest release](https://github.com/MatzeKitt/readread-app/releases/latest),
+open it and drag `ReadRead.app` to Applications. Releases are signed with Developer ID and notarized,
+so the app opens without a Gatekeeper warning. Releases before Developer ID signing were ad-hoc signed.
 For those, macOS blocks the first launch: open it once, then go to System Settings → Privacy &
 Security and click "Open Anyway".
 
@@ -150,8 +150,8 @@ git push origin v1.2.3
 The [release workflow](.github/workflows/release.yml) uses the tag as the app version
 (`MARKETING_VERSION` and `CURRENT_PROJECT_VERSION`), so tags must look like `v1.2.3`. The release
 notes come from the tag message. A lightweight tag gets a list of commits since the previous tag
-instead. The workflow publishes the zipped app together with `appcast.xml`, the Sparkle feed the
-app reads from the latest release.
+instead. The workflow publishes the app in a disk image together with `appcast.xml`, the Sparkle
+feed the app reads from the latest release.
 
 The workflow signs the app with the Developer ID Application certificate and the hardened runtime.
 It exports the archive with [ExportOptions-DeveloperID.plist](Config/ExportOptions-DeveloperID.plist),

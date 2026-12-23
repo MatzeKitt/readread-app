@@ -2,7 +2,7 @@ name: Release
 
 # Pushing a tag like v1.2.3 builds the Mac app, signs it with Developer ID,
 # notarizes it, signs the update for Sparkle and publishes a GitHub release with
-# the zipped app and appcast.xml. The app reads its feed from
+# the app in a disk image and appcast.xml. The app reads its feed from
 # releases/latest/download/appcast.xml, so every release replaces the feed of the
 # one before. The iOS app isn't built here.
 #
@@ -47,7 +47,7 @@ jobs:
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "ARCHIVE=ReadRead-$version.zip" >> "$GITHUB_ENV"
+          echo "ARCHIVE=ReadRead-$version.dmg" >> "$GITHUB_ENV"
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -174,16 +174,35 @@ jobs:
               --key "$key" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID"
             exit 1
           fi
-          rm "$key"
           # Stapling puts the ticket into the app, so Gatekeeper accepts it offline too.
           xcrun stapler staple "$app"
           xcrun stapler validate "$app"
           spctl --assess --type execute --verbose=2 "$app"
 
       - name: Package
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: |
           app="$EXPORT_PATH/ReadRead.app"
-          ditto -c -k --sequesterRsrc --keepParent "$app" "$ARCHIVE"
+          key="$RUNNER_TEMP/notary.p8"
+          # The disk image's volume is named after this folder.
+          staging="$RUNNER_TEMP/dmg/ReadRead"
+          mkdir -p "$staging"
+          ditto "$app" "$staging/ReadRead.app"
+          ln -s /Applications "$staging/Applications"
+          diskutil image create from --format ULFO "$staging" "$ARCHIVE"
+          codesign --sign "Developer ID Application" --timestamp --keychain "$KEYCHAIN" "$ARCHIVE"
+          # The disk image needs a ticket of its own, besides the one stapled to the app.
+          xcrun notarytool submit "$ARCHIVE" \
+            --key "$key" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" \
+            --wait --timeout 30m
+          rm "$key"
+          # Fails if the notarization was rejected, as there is no ticket then. It changes the
+          # file, so Sparkle's signature has to come after it.
+          xcrun stapler staple "$ARCHIVE"
+          xcrun stapler validate "$ARCHIVE"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$ARCHIVE"
           echo "MINIMUM_SYSTEM_VERSION=$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")" >> "$GITHUB_ENV"
 
       - name: Write release notes
