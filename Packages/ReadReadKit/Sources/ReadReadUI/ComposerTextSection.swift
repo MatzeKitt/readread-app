@@ -99,18 +99,35 @@ struct ComposerTextSection: View {
 
     /// Breaks the line at the cursor, replacing whatever is selected, as typing would.
     ///
+    /// Everything is worked out on a copy and written back once. While SwiftUI handles a key press,
+    /// reading `text` again after changing it still returns the old text, and a cursor placed with
+    /// that one is past its end — which crashed the app whenever the line was broken at the end.
+    private func insertNewline() {
+        var selected: Range<String.Index>?
+        if case .selection(let range) = selection?.indices { selected = range }
+
+        let (edited, cursor) = Self.breakingLine(in: text, at: selected)
+        text = edited
+        selection = TextSelection(insertionPoint: cursor)
+    }
+
+    /// The text with the selected range replaced by a line break, and the cursor position after it,
+    /// as an index into the new text.
+    ///
     /// Without a usable selection — none reported yet, several ranges, or indices that no longer
     /// belong to the text — the line break goes at the end, which is where the cursor almost always
     /// is while a post is being written.
-    private func insertNewline() {
+    static func breakingLine(
+        in text: String,
+        at selected: Range<String.Index>?
+    ) -> (text: String, cursor: String.Index) {
         var range = text.endIndex..<text.endIndex
-        if case .selection(let selected) = selection?.indices,
-           selected.lowerBound >= text.startIndex, selected.upperBound <= text.endIndex {
+        if let selected, selected.lowerBound >= text.startIndex, selected.upperBound <= text.endIndex {
             range = selected
         }
-        let offset = text.distance(from: text.startIndex, to: range.lowerBound)
-        text.replaceSubrange(range, with: "\n")
-        let cursor = text.index(text.startIndex, offsetBy: offset + 1)
-        selection = TextSelection(insertionPoint: cursor)
+        let head = text[..<range.lowerBound] + "\n"
+        let edited = String(head + text[range.upperBound...])
+        // Counted in UTF-8 rather than characters, which can merge across the seam.
+        return (edited, edited.utf8.index(edited.startIndex, offsetBy: head.utf8.count))
     }
 }
