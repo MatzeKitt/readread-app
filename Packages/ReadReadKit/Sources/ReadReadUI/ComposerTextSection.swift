@@ -1,3 +1,4 @@
+import Foundation
 import MastodonAPI
 import SwiftUI
 
@@ -108,7 +109,22 @@ struct ComposerTextSection: View {
 
         let (edited, cursor) = Self.breakingLine(in: text, at: selected)
         text = edited
-        selection = TextSelection(insertionPoint: cursor)
+        selection = TextSelection(insertionPoint: Self.fieldIndex(of: cursor, in: edited))
+    }
+
+    /// The same position, counted the way the text field counts it.
+    ///
+    /// The field's own text is counted in UTF-16, a Swift string in UTF-8, and SwiftUI compares the
+    /// two numbers as they are. Past an emoji or a few umlauts the UTF-8 one can exceed the end of
+    /// the field's text, and the cursor is then put there.
+    ///
+    /// A string that comes from an `NSString` made of UTF-16 keeps counting that way, and so do its
+    /// indices. They also say so, which matters because the field hands this one back as its
+    /// selection: the next line break has to find the same position in the Swift string with it.
+    static func fieldIndex(of index: String.Index, in text: String) -> String.Index {
+        let units = Array(text.utf16)
+        let fieldText = NSString(characters: units, length: units.count) as String
+        return String.Index(utf16Offset: index.utf16Offset(in: text), in: fieldText)
     }
 
     /// The text with the selected range replaced by a line break, and the cursor position after it,

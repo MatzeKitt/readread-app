@@ -49,4 +49,34 @@ struct ComposerLineBreakTests {
         #expect(edited == "Hello\n")
         #expect(cursor == edited.endIndex)
     }
+
+    /// SwiftUI compares positions by their raw number, so the one it is given must not be past the
+    /// end of a text counted in UTF-16.
+    @Test("The cursor handed to the field is counted in UTF-16", arguments: [
+        "Hello", "äb", "a🇩🇪b", "äöüäöüb", "👍🏽👍🏽 abc",
+    ])
+    func cursorForTheField(text: String) {
+        let beforeLast = text.index(before: text.endIndex)
+        let (edited, cursor) = ComposerTextSection.breakingLine(in: text, at: beforeLast..<beforeLast)
+        let index = ComposerTextSection.fieldIndex(of: cursor, in: edited)
+
+        // In an ASCII string, a position's number is the same in every encoding.
+        let ruler = String(repeating: " ", count: edited.utf16.count)
+        #expect(ruler.distance(from: ruler.startIndex, to: index) == edited.utf16.count - 1)
+    }
+
+    /// The field hands the cursor it was given back as its selection.
+    @Test("A second line break goes right after the first", arguments: [
+        "Hello", "äb", "a🇩🇪b", "äöüäöüb", "👍🏽👍🏽 abc",
+    ])
+    func breakingTwice(text: String) {
+        for offset in 0...text.count {
+            let position = text.index(text.startIndex, offsetBy: offset)
+            let (once, first) = ComposerTextSection.breakingLine(in: text, at: position..<position)
+            let index = ComposerTextSection.fieldIndex(of: first, in: once)
+            let (twice, second) = ComposerTextSection.breakingLine(in: once, at: index..<index)
+            #expect(String(twice[..<second]) == text.prefix(offset) + "\n\n")
+            #expect(String(twice[second...]) == String(text[position...]))
+        }
+    }
 }
