@@ -42,6 +42,10 @@ packages:
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
     from: 2.10.0
+  # Reports crashes to Rustrak; see `App/CrashReporter.swift`.
+  Sentry:
+    url: https://github.com/getsentry/sentry-cocoa
+    from: 9.38.0
 
 targets:
   ReadRead:
@@ -63,6 +67,7 @@ targets:
       # Sparkle has no iOS build at all.
       - package: Sparkle
         destinationFilters: [macOS]
+      - package: Sentry
     info:
       path: App/Resources/Info.plist
       properties:

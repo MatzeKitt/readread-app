@@ -1014,6 +1014,17 @@
         }
       }
     },
+    "Send crash reports": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Absturzberichte senden"
+          }
+        }
+      }
+    },
     "Set up sync with iCloud or your own server and your account list follows. Passwords and access tokens stay on the device they were entered on, so you sign in to each account again here, under Settings › Accounts.": {
       "extractionState": "manual",
       "localizations": {
@@ -3823,6 +3834,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "iCloud ist gerade nicht verfügbar."
+          }
+        }
+      }
+    },
+    "When the app crashes, the developer gets a report with technical details, like the place in the code, the app's version and the device model.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stürzt die App ab, bekommt der Entwickler einen Bericht mit technischen Details, etwa der Stelle im Code, der App-Version und dem Gerätemodell."
           }
         }
       }
