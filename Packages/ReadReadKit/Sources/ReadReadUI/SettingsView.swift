@@ -81,6 +81,10 @@ private struct GeneralSettingsSections: View {
 
     @Query(sort: \CachedSource.title) private var sources: [CachedSource]
 
+    /// The key is `CrashReporter.enabledKey`, which belongs to the app target along with the SDK it
+    /// uses. `CrashReporter` follows the stored value, so there is nothing to call here.
+    @AppStorage("sendsCrashReports") private var sendsCrashReports = true
+
     var body: some View {
         @Bindable var settings = settings
 
@@ -149,6 +153,12 @@ private struct GeneralSettingsSections: View {
 
             Toggle("Include new notifications", isOn: $settings.refresh.badgeIncludesNotifications)
                 .help("Adds likes and boosts of your Mastodon posts that you have not looked at yet.")
+        }
+
+        Section {
+            Toggle("Send crash reports", isOn: $sendsCrashReports)
+        } footer: {
+            Text("When the app crashes, the developer gets a report with technical details, like the place in the code, the app's version and the device model.")
         }
     }
 

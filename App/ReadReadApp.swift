@@ -33,6 +33,9 @@ struct ReadReadApp: App {
     #endif
 
     init() {
+        // Before the store opens, so a failure there is reported too.
+        CrashReporter.start()
+
         do {
             container = try ReadReadStore.container()
         } catch {
