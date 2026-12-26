@@ -216,6 +216,23 @@ public struct RootView: View {
         } message: { _ in
             Text("Their posts stop arriving, and the ones already here are removed. Unmuting is done on your Mastodon server.")
         }
+        .confirmationDialog(
+            "Delete this post?",
+            isPresented: Binding(
+                get: { composer.deleteRequest != nil },
+                set: { if !$0 { composer.dismissDelete() } }
+            ),
+            titleVisibility: .visible,
+            presenting: composer.deleteRequest
+        ) { request in
+            Button("Delete", role: .destructive) {
+                composer.dismissDelete()
+                Task { await services.deletePost(request.post, willRemove: closePane(showing:)) }
+            }
+            Button("Cancel", role: .cancel) { composer.dismissDelete() }
+        } message: { _ in
+            Text("Your Mastodon server deletes it and asks other servers to do the same. This cannot be undone.")
+        }
         .environment(mediaViewer)
         .environment(relativeClock)
         .environment(composer)
@@ -383,6 +400,20 @@ public struct RootView: View {
             }
             searchQuery = query
         }
+    }
+
+    /// Clears the reading pane when it shows one of `ids`, whose rows are about to be deleted.
+    private func closePane(showing ids: Set<String>) {
+        guard let selectedItemID else { return }
+        // A selection from another device resolves to the local copy of the post, as in `DetailView`.
+        let shown = (try? ItemResolution.cachedItem(for: selectedItemID, in: modelContext))?.id
+        guard ids.contains(selectedItemID) || shown.map(ids.contains) == true else { return }
+
+        self.selectedItemID = nil
+        #if !os(macOS)
+        // Back to the list, rather than leaving an iPhone on an empty pane.
+        compactColumn = .content
+        #endif
     }
 
     /// Names the person in the question rather than in the body, so the dialog's own title is the

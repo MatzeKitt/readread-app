@@ -27,7 +27,9 @@ enum StatusActionSymbol {
 
     static let edit = "pencil"
 
-    static let all = [favourite, favourited, boost, reply, mute, edit]
+    static let delete = "trash"
+
+    static let all = [favourite, favourited, boost, reply, mute, edit, delete]
 }
 
 /// Like and Boost, for a Mastodon post.
@@ -103,10 +105,6 @@ struct StatusActionMenu: View {
             }
             .modifier(ActionPresentation(placement: placement, title: "Reply"))
 
-            // Context menu only. A destructive action that removes posts from the list is not
-            // something to leave sitting as a bare icon in the reading pane's toolbar, one slip
-            // away from Like — and the reader asked for it on the list, which is where a person
-            // decides they have had enough of somebody.
             // In the toolbar as well as the menu, because the reading pane is where a reader looks at
             // what they wrote.
             if let author = Self.editingAuthor(of: item, among: accounts) {
@@ -119,6 +117,12 @@ struct StatusActionMenu: View {
                 .modifier(ActionPresentation(placement: placement, title: "Edit"))
             }
 
+            // Next to Edit in the toolbar, for the same reason. One slip deletes nothing: it asks.
+            // In the menu it comes last, where destructive actions go.
+            if placement == .toolbar, let ownAuthor {
+                deleteButton(as: ownAuthor)
+            }
+
             if placement == .contextMenu {
                 // Here and not in the toolbar: in the reading pane the author's name is itself the
                 // way to the profile, and a second button for it would be a duplicate.
@@ -129,10 +133,17 @@ struct StatusActionMenu: View {
                     }
                 }
 
-                // Not on the reader's own posts: an account cannot mute itself.
-                if ownAuthor == nil {
-                    Divider()
+                Divider()
 
+                if let ownAuthor {
+                    deleteButton(as: ownAuthor)
+                } else {
+                    // Not on the reader's own posts: an account cannot mute itself.
+                    //
+                    // Context menu only. A destructive action that removes posts from the list is
+                    // not something to leave sitting as a bare icon in the reading pane's toolbar,
+                    // one slip away from Like — and the reader asked for it on the list, which is
+                    // where a person decides they have had enough of somebody.
                     Button("Mute \(handle)", systemImage: StatusActionSymbol.mute, role: .destructive) {
                         guard composer?.confirmMute(of: item) == true else {
                             services.reportUnusableStatus()
@@ -142,6 +153,17 @@ struct StatusActionMenu: View {
                 }
             }
         }
+    }
+
+    /// Offered on a post with a poll as well, unlike Edit: deleting has nothing to preserve.
+    private func deleteButton(as author: StatusInteractions.Actor) -> some View {
+        Button("Delete…", systemImage: StatusActionSymbol.delete, role: .destructive) {
+            guard composer?.confirmDelete(of: item, as: author) == true else {
+                services.reportUnusableStatus()
+                return
+            }
+        }
+        .modifier(ActionPresentation(placement: placement, title: "Delete"))
     }
 
     /// The reader's account that wrote the post, whichever account's timeline it arrived in.

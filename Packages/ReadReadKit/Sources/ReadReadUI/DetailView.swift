@@ -239,7 +239,11 @@ struct DetailView: View {
                 case .article:
                     ArticleReaderView(item: item)
                 case .status:
-                    StatusReaderView(item: item)
+                    StatusReaderView(
+                        item: item,
+                        isSaved: readLaterEntries.contains { $0.itemID == itemID },
+                        toggleReadLater: toggleReadLater
+                    )
                 }
             case .saved(let entry):
                 ArchivedItemView(entry: entry)

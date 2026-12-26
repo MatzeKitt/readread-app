@@ -433,6 +433,48 @@ public struct StatusInteractions: Sendable {
         }
     }
 
+    // MARK: - Deleting
+
+    /// Deletes one of the account's own posts.
+    ///
+    /// An instance that does not know the post counts as success when it confirms that the post is
+    /// gone: it was deleted elsewhere, or a first attempt got through and only its answer was lost.
+    /// Asked separately, because the same 404 answers an attempt to delete someone else's post.
+    ///
+    /// - Returns: The post's id on `account`'s instance.
+    @discardableResult
+    public func delete(
+        statusID: String,
+        statusURL: URL?,
+        as account: Actor,
+        isOwningAccount: Bool
+    ) async throws -> String {
+        let client = try await client(for: account)
+        let id = try await targetID(
+            statusID: statusID,
+            statusURL: statusURL,
+            on: client,
+            as: account,
+            isOwningAccount: isOwningAccount
+        )
+
+        do {
+            try await client.deleteStatus(id)
+        } catch {
+            let failure = Self.failure(from: error, account: account.displayName)
+            guard case .notFoundOnInstance = failure else { throw failure }
+
+            let remaining: MastodonStatus?
+            do {
+                remaining = try await client.status(id)
+            } catch {
+                throw Self.failure(from: error, account: account.displayName)
+            }
+            guard remaining == nil else { throw failure }
+        }
+        return id.rawValue
+    }
+
     // MARK: - Muting
 
     /// Mutes an account, as the account whose timeline its post arrived in.

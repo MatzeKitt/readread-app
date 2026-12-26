@@ -709,6 +709,18 @@ public actor MastodonClient {
         }
     }
 
+    // MARK: - Deleting
+
+    /// Deletes one of the account's own posts, with its media.
+    ///
+    /// `DELETE /api/v1/statuses/:id`. The answer is the deleted post with its source text, meant for
+    /// writing it again; there is nothing here to do with it, so it is not decoded.
+    public func deleteStatus(_ id: MastodonStatusID) async throws {
+        var request = try request(path: "api/v1/statuses/\(id.rawValue)", query: [])
+        request.httpMethod = "DELETE"
+        _ = try await authorizedReply(for: request, forbidden: .writeNotAuthorized)
+    }
+
     // MARK: - Link header
 
     /// Extracts the `max_id` of the `rel="next"` link.

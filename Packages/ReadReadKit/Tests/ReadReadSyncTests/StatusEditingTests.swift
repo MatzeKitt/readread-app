@@ -210,6 +210,75 @@ struct StatusEditingTests {
         #expect((await transport.body(at: 0)).contains("language=en"))
     }
 
+    // MARK: - Deleting
+
+    @Test("Deleting asks the instance to delete the post, once")
+    func deletes() async throws {
+        let (interactions, transport) = try interactions([.json(statusJSON())])
+
+        let id = try await interactions.delete(statusID: "2001", statusURL: nil, as: actor, isOwningAccount: true)
+
+        #expect(id == "2001")
+        let requests = await transport.requests
+        #expect(requests.map(\.httpMethod) == ["DELETE"])
+        #expect(requests.first?.url?.path == "/api/v1/statuses/2001")
+    }
+
+    /// The id on the row belongs to the other account's instance, where it could name any post.
+    @Test("A post seen through another account is deleted by the id its author's instance uses")
+    func deletesThroughAnotherAccount() async throws {
+        let (interactions, transport) = try interactions([
+            .json(#"{"accounts":[],"statuses":[\#(statusJSON())],"hashtags":[]}"#),
+            .json(statusJSON()),
+        ])
+
+        let id = try await interactions.delete(
+            statusID: "555",
+            statusURL: URL(string: "https://mastodon.social/@matze/2001"),
+            as: actor,
+            isOwningAccount: false
+        )
+
+        #expect(id == "2001")
+        #expect(await transport.requests.last?.httpMethod == "DELETE")
+        #expect(await transport.requests.last?.url?.path == "/api/v1/statuses/2001")
+    }
+
+    @Test("A post that is already gone counts as deleted")
+    func deletesWhatIsGone() async throws {
+        let (interactions, _) = try interactions([.status(404), .status(404)])
+
+        try await interactions.delete(statusID: "2001", statusURL: nil, as: actor, isOwningAccount: true)
+    }
+
+    /// The instance answers 404 for someone else's post too, and that one is still public.
+    @Test("A post the instance refuses to delete but still has is a failure")
+    func refusedDeletion() async throws {
+        let (interactions, _) = try interactions([.status(404), .json(statusJSON())])
+
+        await #expect(throws: StatusInteractions.Failure.notFoundOnInstance(account: "Matze")) {
+            try await interactions.delete(statusID: "2001", statusURL: nil, as: actor, isOwningAccount: true)
+        }
+    }
+
+    @Test("Without an answer about whether the post is gone, deleting fails")
+    func unconfirmedDeletion() async throws {
+        let (interactions, _) = try interactions([.status(404), .status(500)])
+
+        await #expect(throws: StatusInteractions.Failure.failed) {
+            try await interactions.delete(statusID: "2001", statusURL: nil, as: actor, isOwningAccount: true)
+        }
+    }
+
+    @Test("A token without the permission says so")
+    func deletionNotAuthorized() async throws {
+        let (interactions, _) = try interactions([.status(403)])
+
+        await #expect(throws: StatusInteractions.Failure.writeNotAuthorized(account: "Matze")) {
+            try await interactions.delete(statusID: "2001", statusURL: nil, as: actor, isOwningAccount: true)
+        }
+    }
+
     // MARK: - Replying in a language
 
     @Test("A reply is posted in the language chosen for it")

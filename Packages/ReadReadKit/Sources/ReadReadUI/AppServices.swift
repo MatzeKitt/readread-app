@@ -802,6 +802,70 @@ public final class AppServices {
         return nil
     }
 
+    /// Deletes one of the reader's own posts, then removes it from every list here.
+    ///
+    /// The instance goes first, as for a mute: a post that is still public must not look deleted.
+    ///
+    /// - Parameter willRemove: Called with the ids of the rows about to go, so that whatever shows
+    ///   one of them can let go of it first.
+    /// - Returns: A sentence to show when it failed, or nil on success.
+    @discardableResult
+    public func deletePost(
+        _ post: PostToDelete,
+        willRemove: (Set<String>) -> Void
+    ) async -> String? {
+        let statusID: String
+        do {
+            statusID = try await StatusInteractions().delete(
+                statusID: post.statusID,
+                statusURL: post.statusURL,
+                as: post.author,
+                isOwningAccount: post.isOwningAccount
+            )
+        } catch let failure as StatusInteractions.Failure {
+            return report(failure)
+        } catch {
+            return report(.failed)
+        }
+
+        lastActionFailure = nil
+        if let url = post.statusURL { sentReplies.remove(url: url) }
+
+        if let rows = try? PostDeletion.rows(
+            itemID: post.itemID,
+            duplicateKey: post.duplicateKey,
+            authorAccountID: post.author.id,
+            statusID: statusID,
+            in: modelContext
+        ) {
+            willRemove(rows.ids)
+            PostDeletion.remove(rows, in: modelContext)
+            try? modelContext.save()
+        }
+        return nil
+    }
+
+    /// One of the reader's own posts, as plain values: its row may be gone by the time the instance
+    /// has answered.
+    public struct PostToDelete: Sendable, Equatable {
+
+        /// The row the reader acted on.
+        public var itemID: String
+
+        /// See ``CachedItem/duplicateKey``.
+        public var duplicateKey: String?
+
+        /// The **displayed** status's id, on the instance of the account the post arrived in.
+        public var statusID: String
+        public var statusURL: URL?
+
+        /// The account that wrote it, which is the only one that can delete it.
+        public var author: StatusInteractions.Actor
+
+        /// Whether the author is also the account the post arrived in, so `statusID` is theirs.
+        public var isOwningAccount: Bool
+    }
+
     /// Mutes a post's author, and clears what they have already put in the timeline.
     ///
     /// Two halves that have to be read together. The instance stops delivering their posts, which

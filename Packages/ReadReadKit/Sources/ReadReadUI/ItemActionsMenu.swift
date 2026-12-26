@@ -5,7 +5,8 @@ import SwiftUI
 /// What a row's context menu offers for a cached item: the post's own actions, Read Later, and the
 /// link.
 ///
-/// Shared by the timeline and the search results, which show the same rows in the same column. An
+/// Shared by the timeline and the search results, which show the same rows in the same column, and by
+/// the post in the reading pane. An
 /// action offered on a row in one and missing from the same row in the other reads as a bug rather
 /// than as a decision — the same reasoning that gave Read Later's menu Copy Link.
 ///
