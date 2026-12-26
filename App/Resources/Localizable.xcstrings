@@ -1212,6 +1212,28 @@
         }
       }
     },
+    "Delete this post?": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diesen Beitrag löschen?"
+          }
+        }
+      }
+    },
+    "Delete…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Löschen …"
+          }
+        }
+      }
+    },
     "Dismiss": {
       "extractionState": "manual",
       "localizations": {
@@ -4824,6 +4846,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "FreshRSS-Feeds und Mastodon-Timelines an einem Ort. Zum Lesen einen Account hinzufügen."
+          }
+        }
+      }
+    },
+    "Your Mastodon server deletes it and asks other servers to do the same. This cannot be undone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Mastodon-Server löscht ihn und bittet andere Server, das ebenfalls zu tun. Das lässt sich nicht rückgängig machen."
           }
         }
       }

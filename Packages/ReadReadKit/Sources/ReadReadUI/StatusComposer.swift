@@ -92,6 +92,12 @@ final class StatusComposer {
         let authorHandle: String
     }
 
+    /// A deletion waiting to be confirmed.
+    struct DeleteRequest: Identifiable {
+        let id = UUID()
+        let post: AppServices.PostToDelete
+    }
+
     /// A reply subscription being made or changed.
     ///
     /// Here with the reply composer, for the same reason: it is started from places that do not
@@ -119,6 +125,7 @@ final class StatusComposer {
     var replyDraft: ReplyDraft?
     var editDraft: EditDraft?
     var muteRequest: MuteRequest?
+    var deleteRequest: DeleteRequest?
     var subscriptionDraft: SubscriptionDraft?
 
     /// Opens the composer, or answers false when the row cannot support one.
@@ -222,6 +229,25 @@ final class StatusComposer {
     }
 
     func dismissMute() { muteRequest = nil }
+
+    /// Asks before deleting one of the reader's own posts, or answers false when the row cannot
+    /// support it — see ``reply(to:)`` for why that is a `Bool`.
+    @discardableResult
+    func confirmDelete(of item: CachedItem, as author: StatusInteractions.Actor) -> Bool {
+        guard let status = Self.status(for: item) else { return false }
+        deleteRequest = DeleteRequest(post: AppServices.PostToDelete(
+            itemID: item.id,
+            duplicateKey: item.duplicateKey,
+            // The displayed status: on a boost of the reader's own post, the post is what goes.
+            statusID: status.displayStatus.id.rawValue,
+            statusURL: item.url,
+            author: author,
+            isOwningAccount: author.id == item.accountID
+        ))
+        return true
+    }
+
+    func dismissDelete() { deleteRequest = nil }
 
     // MARK: - Building a draft
 

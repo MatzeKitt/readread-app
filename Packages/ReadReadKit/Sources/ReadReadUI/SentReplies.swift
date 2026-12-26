@@ -33,6 +33,11 @@ struct SentReplies: Sendable {
         byItem[itemID, default: []].append(reply)
     }
 
+    /// Forgets a reply the reader has deleted, by its address.
+    mutating func remove(url: URL) {
+        byItem = byItem.mapValues { $0.filter { $0.status.url != url } }
+    }
+
     /// The replies to a post that its loaded conversation does not include, oldest first.
     ///
     /// Once the conversation has a reply, that copy is the one to show: it is fresher and stands in

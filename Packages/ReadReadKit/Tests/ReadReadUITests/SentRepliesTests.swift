@@ -55,6 +55,17 @@ struct SentRepliesTests {
         #expect(sent.replies(to: "post", missingFrom: with, loadedThrough: account).isEmpty)
     }
 
+    @Test("A deleted reply is no longer shown, the others are")
+    func deleted() throws {
+        var sent = SentReplies()
+        sent.record(SentReply(accountID: account, status: try status("10")), to: "post")
+        sent.record(SentReply(accountID: account, status: try status("11")), to: "post")
+
+        sent.remove(url: try #require(URL(string: "https://example.social/@x/10")))
+
+        #expect(sent.replies(to: "post", missingFrom: [], loadedThrough: nil).map(\.status.id) == ["11"])
+    }
+
     @Test("A reply sent as another account is recognized by its address")
     func anotherAccount() throws {
         var sent = SentReplies()

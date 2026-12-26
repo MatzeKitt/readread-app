@@ -41,8 +41,8 @@ public struct MastodonOAuth: Sendable {
     /// - `write:favourites` is exactly favouriting, and nothing else.
     /// - **`write:statuses` covers boosting, and posting, and deleting.** There is no
     ///   `write:reblogs`, so this is the narrowest scope that allows a boost — and the app does now
-    ///   post with it: replying to a post is a status written as the reader. Deleting is still
-    ///   something the app has no code for, and the scope does not distinguish.
+    ///   post with it: replying to a post is a status written as the reader. It deletes with it too,
+    ///   but only the reader's own posts, one at a time and after asking.
     /// - **`write:mutes` covers muting and unmuting accounts, and also blocking and unblocking
     ///   domains.** There is no narrower scope for a mute. The app only ever calls the mute
     ///   endpoint, and never blocks anything.
