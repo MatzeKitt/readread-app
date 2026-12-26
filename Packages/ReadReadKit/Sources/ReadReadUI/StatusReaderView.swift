@@ -732,7 +732,7 @@ enum MastodonMarkdown {
     }
 }
 
-/// Media attachments in a simple adaptive grid.
+/// A post's media: one attachment shown whole across the full width, several in a cropped grid.
 struct AttachmentGrid: View {
 
     let attachments: [Attachment]
@@ -745,8 +745,13 @@ struct AttachmentGrid: View {
     /// Optional so a preview or a test can render the grid with no shell around it.
     @Environment(MediaViewerModel.self) private var viewer: MediaViewerModel?
 
+    /// Whether there is only one attachment, which is then shown whole.
+    private var isAlone: Bool { attachments.count == 1 }
+
     var body: some View {
-        ZStack {
+        // At the top of a picture shown whole, because the button has to be found: the middle of a
+        // tall one can be a screen below where the post begins.
+        ZStack(alignment: isAlone ? .top : .center) {
             LazyVGrid(columns: columns, spacing: 8) {
                 ForEach(Array(attachments.enumerated()), id: \.element.id) { offset, attachment in
                     Button {
@@ -776,13 +781,14 @@ struct AttachmentGrid: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
+                .padding(.top, isAlone ? 40 : 0)
             }
         }
     }
 
     /// One tile.
     ///
-    /// The cell decides its own size and the image is laid *into* it as an overlay.
+    /// ``MediaFrame`` decides the size and the image is laid *into* it as an overlay.
     ///
     /// Sizing the `AsyncImage` directly does not work: `scaledToFill` keeps the image's aspect
     /// ratio, so constraining only the height lets a wide photo claim whatever width it likes. On
@@ -790,24 +796,26 @@ struct AttachmentGrid: View {
     /// the screen and the media appeared broken. An overlay cannot expand its parent, which is the
     /// property being relied on here.
     private func cell(for attachment: Attachment) -> some View {
-        Color.clear
-            .frame(height: attachments.count == 1 ? 320 : 160)
-            .frame(maxWidth: .infinity)
+        let aspectRatio = isAlone ? MediaAspect.ratio(for: attachment) : nil
+
+        return MediaFrame(aspectRatio: aspectRatio, fallbackHeight: isAlone ? 320 : 160) { Color.clear }
             .overlay {
                 // Always the preview, never the original. Two reasons, and the first was a bug: a
                 // Mastodon video or `gifv` *is* an MP4, no image decoder will touch one, and every
                 // video in a post therefore rendered as a broken-image triangle. `previewURL` is
-                // the server's own still of the same media. The second is weight — these tiles are
-                // 160 to 320 points tall, and pulling a full-size original to draw one costs
-                // megabytes per attachment. Clicking opens the original in the viewer, which is
-                // where the pixels are actually wanted.
+                // the server's own still of the same media. The second is weight — a conversation
+                // can carry many pictures, and a full-size original costs megabytes per
+                // attachment. Clicking opens the original in the viewer, which is where the pixels
+                // are actually wanted.
                 //
                 // Through the shared store rather than `AsyncImage` for the same reason the viewer
                 // does not use it: a lazy grid takes a cell's view down when it scrolls out of a
                 // long thread, cancelling the load, and SwiftUI then restores the cell's state
                 // with that cancellation latched as a permanent failure. See ``MediaImageLoader``.
                 if let image = RemoteImageStore.timelineMedia.image(for: attachment.previewURL) {
-                    image.resizable().scaledToFill()
+                    // The same rule as the list's. See ``StatusMediaStrip``.
+                    image.resizable()
+                        .aspectRatio(contentMode: isAlone && aspectRatio == nil ? .fit : .fill)
                 } else {
                     placeholder(systemImage: attachment.kind == .image ? "photo" : "film")
                 }
@@ -817,7 +825,7 @@ struct AttachmentGrid: View {
                 // the difference decides what clicking it is going to do.
                 if attachment.kind != .image {
                     Image(systemName: "play.circle.fill")
-                        .font(.system(size: attachments.count == 1 ? 52 : 34))
+                        .font(.system(size: isAlone ? 52 : 34))
                         .foregroundStyle(.white)
                         .shadow(radius: 4)
                 }
@@ -835,7 +843,7 @@ struct AttachmentGrid: View {
 
     /// A single attachment gets the full width; two or more share a two-column grid.
     private var columns: [GridItem] {
-        attachments.count == 1 ? [GridItem(.flexible())] : [GridItem(.flexible()), GridItem(.flexible())]
+        isAlone ? [GridItem(.flexible())] : [GridItem(.flexible()), GridItem(.flexible())]
     }
 
     private func placeholder(systemImage: String) -> some View {

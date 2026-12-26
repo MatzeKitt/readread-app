@@ -3,12 +3,15 @@ import SwiftUI
 
 /// The media on a post, drawn across the full width of a timeline row.
 ///
+/// A picture on its own is shown whole, as tall as its shape makes it at that width. Several share
+/// a grid of cropped tiles.
+///
 /// Loaded through a `RemoteImageStore` of its own rather than the shared one. The shared instance
 /// is sized for favicons — four hundred of them, two megabytes apiece — and pouring timeline media
 /// through it would evict every icon in the sidebar to hold pictures nobody is looking at any more.
 ///
 /// Thumbnails come from ``Attachment/previewURL``, which is Mastodon's own scaled copy. Loading the
-/// original to draw a couple of hundred points of it would pull megabytes per row.
+/// original for a row that is mostly scrolled past would pull megabytes each.
 struct StatusMediaStrip: View {
 
     let attachments: [Attachment]
@@ -33,28 +36,13 @@ struct StatusMediaStrip: View {
 
     /// How tall one row of tiles is when a post carries several.
     ///
-    /// A fixed height rather than one derived from the tile's own aspect ratio, and the reason is
-    /// layout rather than taste. Deriving it needs the width, and a row in a `List` is proposed no
-    /// definite height — `aspectRatio(_:contentMode: .fit)` then falls back to the *child's* ideal
-    /// height, which for a `Color` is ten points, and the media collapses to a sliver. Measuring
-    /// the width instead makes every row resize one frame after it appears, which is the one thing
-    /// a scrolling list must not do. `AttachmentGrid` in the reading pane fixes its heights for the
-    /// same reason.
-    ///
-    /// The consequence, stated because it is a real trade: on a wide window the tiles are
-    /// letterboxed rather than square. The full-size picture is one click away in the viewer.
+    /// A fixed height, so the tiles line up whatever shapes the pictures have. The consequence,
+    /// stated because it is a real trade: the tiles crop, and on a wide window they are letterboxed
+    /// rather than square. The full-size picture is one click away in the viewer.
     private static let rowHeight: CGFloat = 132
 
-    /// A post with one attachment gets a taller tile, since it has the whole width to itself.
-    private static let singleHeight: CGFloat = 210
-
-    /// And a taller one still when the picture is portrait.
-    ///
-    /// Every tile centre-crops what it cannot fit, so a portrait screenshot in a landscape tile
-    /// loses its top and bottom — which on a screenshot is the part carrying the text. This does
-    /// not fix that, it just costs the crop less. Read from the attachment's own dimensions, which
-    /// Mastodon supplies, so nothing has to be downloaded to decide it.
-    private static let singlePortraitHeight: CGFloat = 300
+    /// How tall a picture on its own is when the server did not say what shape it has.
+    private static let unmeasuredHeight: CGFloat = 210
 
     private var visual: [Attachment] {
         attachments.filter { $0.kind == .image || $0.kind == .gifv || $0.kind == .video }
@@ -68,7 +56,7 @@ struct StatusMediaStrip: View {
                 ForEach(Self.rows(of: shown), id: \.first?.offset) { row in
                     HStack(spacing: Self.spacing) {
                         ForEach(row, id: \.offset) { tile in
-                            cell(tile.attachment, at: tile.offset, height: height(of: shown))
+                            cell(tile.attachment, at: tile.offset, isAlone: shown.count == 1)
                         }
                     }
                 }
@@ -122,55 +110,41 @@ struct StatusMediaStrip: View {
         }
     }
 
-    /// How tall every tile in this post is.
-    ///
-    /// One height for all of them, including the spanning last one. Sizing a full-width tile to
-    /// match the *pair* above it would need the width again (a span is two tiles plus the gap
-    /// between them), and a post of three pictures is not worth reintroducing measurement for.
-    private func height(of shown: [Attachment]) -> CGFloat {
-        guard shown.count == 1 else { return Self.rowHeight }
-        return Self.isPortrait(shown[0]) ? Self.singlePortraitHeight : Self.singleHeight
-    }
-
-    /// Whether the picture is taller than it is wide.
-    ///
-    /// `false` when the server did not say, which is the safe way round: the landscape tile is the
-    /// shorter one, so an unknown shape costs a crop rather than a row of empty space.
-    static func isPortrait(_ attachment: Attachment) -> Bool {
-        guard let width = attachment.width, let height = attachment.height, width > 0 else {
-            return false
-        }
-        return height > width
-    }
-
     // MARK: - Tiles
 
     /// One tile.
     ///
-    /// The tile decides its own size and the image is laid *into* it as an overlay. Sizing the
+    /// ``MediaFrame`` decides the size and the image is laid *into* it as an overlay. Sizing the
     /// image directly does not work: `scaledToFill` keeps its aspect ratio, so constraining only
     /// the height lets a wide photo claim whatever width it likes and blow the row past the screen
     /// edge. An overlay cannot expand its parent, which is the property being relied on.
-    private func cell(_ attachment: Attachment, at offset: Int, height: CGFloat) -> some View {
+    ///
+    /// - Parameter isAlone: Whether it is the post's only picture, and so shown whole.
+    private func cell(_ attachment: Attachment, at offset: Int, isAlone: Bool) -> some View {
+        let aspectRatio = isAlone ? MediaAspect.ratio(for: attachment) : nil
+
         // A button, so the click opens the picture instead of selecting the row.
         //
         // That is the convention every Mastodon client follows and the reason it is right here
         // too: a thumbnail is the one part of a row whose obvious meaning is "show me this
         // bigger". The rest of the row still selects the post.
-        Button {
+        return Button {
             viewer?.present(visual, startingAt: offset)
         } label: {
-            Color.clear
-                .frame(height: height)
-                .frame(maxWidth: .infinity)
+            MediaFrame(
+                aspectRatio: aspectRatio,
+                fallbackHeight: isAlone ? Self.unmeasuredHeight : Self.rowHeight
+            ) { Color.clear }
                 .overlay {
                     // Always the preview, never the original: a Mastodon video or `gifv` *is* an
                     // MP4, which no image decoder will touch, and the full-size original costs
-                    // megabytes to draw a couple of hundred points of.
+                    // megabytes per row.
                     if let image = RemoteImageStore.timelineMedia.image(for: attachment.previewURL) {
                         image
                             .resizable()
-                            .scaledToFill()
+                            // Filling a frame of the picture's own shape crops nothing. A picture
+                            // on its own with no known shape has to fit, or it would be cropped.
+                            .aspectRatio(contentMode: isAlone && aspectRatio == nil ? .fit : .fill)
                     } else {
                         Rectangle().fill(.quaternary)
                     }
