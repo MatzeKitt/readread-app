@@ -236,18 +236,16 @@ public struct StatusInteractions: Sendable {
     /// the post by its URL first. Handled here rather than by the composer, which has no business
     /// knowing that a post has more than one id.
     ///
-    /// Answers with nothing. The instance returns the reply it has just created, and there is
-    /// nothing on the row worth taking from it — the reply is not in this timeline and will not be:
-    /// the home timeline carries what the reader follows, and this is something they wrote. What the
-    /// caller does with the successful return is bump the parent's reply count by one, which is the
-    /// one fact the instance has just made true.
+    /// - Returns: The reply as the instance created it, for the reading pane to show below the post
+    ///   it answers. Its ids belong to `account`'s instance, which is not necessarily the one the
+    ///   answered post arrived through.
     public func reply(
         _ reply: Reply,
         toStatusID statusID: String,
         statusURL: URL?,
         as account: Actor,
         isOwningAccount: Bool
-    ) async throws {
+    ) async throws -> MastodonStatus {
         let client = try await client(for: account)
         let targetID = try await targetID(
             statusID: statusID,
@@ -258,7 +256,7 @@ public struct StatusInteractions: Sendable {
         )
 
         do {
-            _ = try await client.postStatus(
+            return try await client.postStatus(
                 reply.text,
                 inReplyTo: targetID,
                 visibility: reply.visibility,

@@ -216,7 +216,7 @@ struct StatusEditingTests {
     func replyCarriesLanguage() async throws {
         let (interactions, transport) = try interactions([.json(statusJSON())])
 
-        try await interactions.reply(
+        let sent = try await interactions.reply(
             StatusInteractions.Reply(text: "Genau.", visibility: .public, language: "de"),
             toStatusID: "110",
             statusURL: nil,
@@ -227,5 +227,6 @@ struct StatusEditingTests {
         let body = await transport.body(at: 0)
         #expect(body.contains("language=de"))
         #expect(body.contains("in_reply_to_id=110"))
+        #expect(sent.id.rawValue == "2001")
     }
 }
