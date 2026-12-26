@@ -13,6 +13,10 @@ struct StatusReaderView: View {
 
     let item: CachedItem
 
+    /// For the post's context menu, the same one its row in the list has.
+    let isSaved: Bool
+    let toggleReadLater: () -> Void
+
     @Environment(\.modelContext) private var modelContext
     @Environment(SettingsModel.self) private var settings
 
@@ -57,9 +61,7 @@ struct StatusReaderView: View {
                     } else {
                         ancestors
 
-                        StatusCard(status: status, emphasis: .focused, rowRevision: storedRevision.value, row: item)
-                            .environment(\.openProfile, openProfile(as: item.accountID))
-                            .id(Self.focusedAnchor)
+                        focusedCard
 
                         threadFooter
                     }
@@ -155,6 +157,22 @@ struct StatusReaderView: View {
         }
     }
 
+    /// The post being read. The only card with a context menu: its actions work on a stored row, and
+    /// the posts around it have none.
+    private var focusedCard: some View {
+        StatusCard(status: status, emphasis: .focused, rowRevision: storedRevision.value, row: item)
+            .paneContextMenu {
+                ItemActionsMenu(
+                    item: item,
+                    accounts: accounts,
+                    isSaved: isSaved,
+                    toggleReadLater: toggleReadLater
+                )
+            }
+            .environment(\.openProfile, openProfile(as: item.accountID))
+            .id(Self.focusedAnchor)
+    }
+
     // MARK: - Subscribing
 
     /// The subscription this post came in through, when it is a followed reply.
@@ -241,9 +259,7 @@ struct StatusReaderView: View {
                 if reply.id == conversation.focusID {
                     // The store's copy rather than the network's, so the counts under the toolbar's
                     // Like are the ones the action writes to — see `StatusCard.row`.
-                    StatusCard(status: status, emphasis: .focused, rowRevision: storedRevision.value, row: item)
-                        .environment(\.openProfile, openProfile(as: item.accountID))
-                        .id(Self.focusedAnchor)
+                    focusedCard
                 } else {
                     StatusCard(status: reply, emphasis: .context)
                 }
