@@ -249,6 +249,31 @@ struct StatusReaderView: View {
                 }
             }
             .padding(.leading, Self.indent(forDepth: thread.depths[reply.id] ?? 1))
+
+            if reply.id == conversation.focusID {
+                sentReplyCards
+                    .padding(.leading, Self.indent(forDepth: (thread.depths[reply.id] ?? 1) + 1))
+            }
+        }
+    }
+
+    // MARK: - Replies just sent
+
+    /// What the reader has answered to this post and the loaded conversation does not have yet.
+    private var sentReplies: [SentReply] {
+        let loaded: [RenderableStatus] = {
+            if case .loaded(_, let descendants) = thread.state { return descendants }
+            return []
+        }()
+        return services.sentReplies.replies(to: item.id, missingFrom: loaded, loadedThrough: thread.accountID)
+    }
+
+    private var sentReplyCards: some View {
+        ForEach(sentReplies) { reply in
+            StatusCard(status: reply.status, emphasis: .context)
+                // The author's id is the sending account's instance's, whichever account the
+                // conversation came through.
+                .environment(\.openProfile, openProfile(as: reply.accountID))
         }
     }
 
@@ -299,8 +324,16 @@ struct StatusReaderView: View {
         return OpenProfileAction { profiles.open($0, as: accountID) }
     }
 
+    /// What sits below the post: the replies just sent, then the rest of the conversation.
     @ViewBuilder
     private var threadFooter: some View {
+        let hasSentReplies = !sentReplies.isEmpty
+
+        if hasSentReplies {
+            Divider().padding(.vertical, 12)
+            sentReplyCards
+        }
+
         switch thread.state {
         case .idle:
             EmptyView()
@@ -322,12 +355,16 @@ struct StatusReaderView: View {
 
         case .loaded(_, let descendants):
             if descendants.isEmpty {
-                Text("No replies.")
-                    .font(.callout)
-                    .foregroundStyle(.tertiary)
-                    .padding(.top, 16)
+                if !hasSentReplies {
+                    Text("No replies.")
+                        .font(.callout)
+                        .foregroundStyle(.tertiary)
+                        .padding(.top, 16)
+                }
             } else {
-                Divider().padding(.vertical, 12)
+                if !hasSentReplies {
+                    Divider().padding(.vertical, 12)
+                }
                 ForEach(descendants) { reply in
                     StatusCard(status: reply, emphasis: .context)
                 }

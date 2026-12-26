@@ -48,6 +48,9 @@ public final class AppServices {
     /// interrupts.
     public var lastActionFailure: String?
 
+    /// The replies sent since launch, for the reading pane to show below the post they answer.
+    private(set) var sentReplies = SentReplies()
+
     public var isRefreshing: Bool { !refreshingKinds.isEmpty }
 
     /// Whether this session has heard what the *other* devices think the reading position is.
@@ -697,6 +700,8 @@ public final class AppServices {
     /// just accepted the reply, so one more reply is exactly what is true — and the alternative is a
     /// row that says "3 replies" directly after the reader wrote the fourth.
     ///
+    /// The reply itself is kept in ``sentReplies``, which puts it below the post in the reading pane.
+    ///
     /// - Returns: A sentence to show when it failed, or nil on success.
     @discardableResult
     public func reply(
@@ -713,13 +718,14 @@ public final class AppServices {
         }
 
         do {
-            try await StatusInteractions().reply(
+            let sent = try await StatusInteractions().reply(
                 reply,
                 toStatusID: status.displayStatus.id.rawValue,
                 statusURL: item.url,
                 as: account,
                 isOwningAccount: item.accountID == account.id
             )
+            sentReplies.record(SentReply(accountID: account.id, status: RenderableStatus(sent)), to: item.id)
             item.replyCount += 1
             // So a refresh requested before the reply cannot take the one back.
             item.interactedAt = .now
